@@ -24,6 +24,7 @@ class ReferenceScores:
     mean_score: float
     task_set_hash: str | None = None
     tool: str | None = None
+    mixed_task_set_hashes: bool = False
 
 
 @dataclass
@@ -47,6 +48,9 @@ class DriftReport:
     new_tasks: list[str] = field(default_factory=list)
     missing_tasks: list[str] = field(default_factory=list)
     task_set_hash_mismatch: bool = False
+    comparable: bool = True
+    shared_task_count: int = 0
+    shared_task_delta: float | None = None
 
 
 def _task_score_pct(score: float, max_score: float) -> float:
@@ -65,11 +69,6 @@ def _mean_per_task(by_task: dict[str, list[float]]) -> dict[str, float]:
     return {tid: statistics.mean(scores) for tid, scores in by_task.items()}
 
 
-def _single_task_set_hash(results) -> str | None:
-    hashes = {r.task_set_hash for r in results if r.task_set_hash}
-    return next(iter(hashes)) if len(hashes) == 1 else None
-
-
 def _single_tool(results) -> str | None:
     tools = {r.tool for r in results if r.tool}
     return next(iter(tools)) if len(tools) == 1 else None
@@ -78,11 +77,13 @@ def _single_tool(results) -> str | None:
 def _reference_from_results(label: str, results) -> ReferenceScores:
     per_task = _mean_per_task(_per_task_scores(results))
     mean_score = statistics.mean(per_task.values()) if per_task else 0.0
+    hashes = {r.task_set_hash for r in results if r.task_set_hash}
     return ReferenceScores(
         label=label,
         per_task=per_task,
         mean_score=round(mean_score, 1),
-        task_set_hash=_single_task_set_hash(results),
+        task_set_hash=next(iter(hashes)) if len(hashes) == 1 else None,
+        mixed_task_set_hashes=len(hashes) > 1,
         tool=_single_tool(results),
     )
 
@@ -152,6 +153,16 @@ def compute_drift(
         and current.task_set_hash != reference.task_set_hash
     )
 
+    hash_conflict = current.mixed_task_set_hashes or reference.mixed_task_set_hashes
+    comparable = bool(common) and not (
+        new_tasks or missing_tasks or task_set_hash_mismatch or hash_conflict
+    )
+    shared_task_delta = (
+        round(statistics.mean(current.per_task[t] - reference.per_task[t] for t in common), 1)
+        if common and not (task_set_hash_mismatch or hash_conflict)
+        else None
+    )
+
     return DriftReport(
         current_label=current.label,
         reference_label=reference.label,
@@ -164,4 +175,7 @@ def compute_drift(
         new_tasks=new_tasks,
         missing_tasks=missing_tasks,
         task_set_hash_mismatch=task_set_hash_mismatch,
+        comparable=comparable,
+        shared_task_count=len(common),
+        shared_task_delta=shared_task_delta,
     )

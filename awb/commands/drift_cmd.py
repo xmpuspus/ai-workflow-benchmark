@@ -55,7 +55,9 @@ def drift(run_dir: str | None, baseline_path: str, threshold: float, fmt: str):
     Exit code contract: exits 1 when the composite has drifted past --threshold
     (in both --format text and --format json), exits 2 when run_dir is omitted
     and no run has been saved, or when an explicit run_dir doesn't exist,
-    exits 0 otherwise. Intended for cron/CI regression watch - models and
+    exits 0 otherwise. For unequal coverage, the exit code still tracks the
+    raw composite delta; check the JSON comparable field before treating it as
+    an equivalent benchmark. Intended for cron/CI regression watch - models and
     harnesses update silently.
     """
     resolved = resolve_run_dir_or_exit(run_dir, fmt)
@@ -91,6 +93,9 @@ def drift(run_dir: str | None, baseline_path: str, threshold: float, fmt: str):
 
     verdict = f"[{BAD}]DRIFT[/{BAD}]" if report.drifted else f"[{OK}]OK[/{OK}]"
     delta_style = BAD if report.delta < 0 else OK
+    if not report.comparable:
+        verdict = f"[{WARN}]NOT COMPARABLE[/{WARN}]"
+        delta_style = MUTED
     console.print(
         headline_panel(
             "Composite Drift",
@@ -100,6 +105,16 @@ def drift(run_dir: str | None, baseline_path: str, threshold: float, fmt: str):
         )
     )
 
+    if not report.comparable:
+        console.print("The full-run means are descriptive; the exit code still uses their delta.")
+        if report.shared_task_delta is not None:
+            console.print(
+                f"Shared task IDs only ({report.shared_task_count}): "
+                f"{report.shared_task_delta:+.1f} points"
+            )
+
+    if current.mixed_task_set_hashes or reference.mixed_task_set_hashes:
+        console.print(f"[{WARN}]Conflicting task set hashes within a run[/{WARN}]")
     if report.task_set_hash_mismatch:
         console.print(
             f"[{WARN}]Task set hash mismatch between current run and reference - "

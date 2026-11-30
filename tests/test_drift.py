@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from click.testing import CliRunner
 
 from awb.analysis.drift import ReferenceScores, compute_drift, load_reference
@@ -396,3 +397,58 @@ class TestMalformedInputsExitTwo:
         result = CliRunner().invoke(drift, [str(run_dir), "--baseline", str(bad)])
         assert result.exit_code == 2
         assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+def test_incomplete_coverage_does_not_turn_regression_into_green_headline(tmp_path):
+    cur_dir, ref_dir = TestDriftCommand()._make_dirs(
+        tmp_path, {"BF-001": 80}, {"BF-001": 100, "CR-001": 0}
+    )
+    runner = CliRunner()
+    args = [str(cur_dir), "--baseline", str(ref_dir)]
+    result = runner.invoke(drift, args)
+    assert result.exit_code == 0  # Legacy raw-composite exit code.
+    assert "NOT COMPARABLE" in result.output
+    assert "OK" not in result.output
+    assert "Shared task IDs only (1): -20.0 points" in result.output
+    result = runner.invoke(drift, [*args, "--format", "json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["delta"] == 30
+    assert payload["comparable"] is False
+    assert payload["shared_task_count"] == 1
+    assert payload["shared_task_delta"] == -20
+
+
+def test_no_shared_task_never_produces_a_shared_delta(tmp_path):
+    cur_dir, ref_dir = TestDriftCommand()._make_dirs(
+        tmp_path, {"BF-001": 80}, {"CR-001": 0}
+    )
+    result = CliRunner().invoke(
+        drift, [str(cur_dir), "--baseline", str(ref_dir), "--format", "json"]
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["comparable"] is False
+    assert payload["shared_task_count"] == 0
+    assert payload["shared_task_delta"] is None
+
+
+@pytest.mark.parametrize("mixed_side", ["current", "reference"])
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_internal_hash_conflict(tmp_path, mixed_side, fmt):
+    for side in ("current", "reference"):
+        directory = tmp_path / side
+        directory.mkdir()
+        _write_result(directory, "A", task_set_hash="h")
+        _write_result(directory, "B", task_set_hash="j" if side == mixed_side else "h")
+
+    args = [str(tmp_path / "current"), "--baseline", str(tmp_path / "reference"), "--format", fmt]
+    result = CliRunner().invoke(drift, args)
+    assert result.exit_code == 0
+    if fmt == "text":
+        assert "NOT COMPARABLE" in result.output
+    else:
+        report = json.loads(result.output)
+        assert report["comparable"] is False
+        assert report["shared_task_count"] == 2
+        assert report["shared_task_delta"] is None
