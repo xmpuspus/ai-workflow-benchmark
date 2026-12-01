@@ -372,6 +372,8 @@ Runs the same adapter over the same tasks twice, once per config dir (via `CLAUD
 awb drift results/runs/<run_id>_run1/ --baseline <run_dir_or_baseline.json> --threshold 5.0
 ```
 
+When task coverage differs or the recorded task-set hashes conflict within or between runs, the headline says `NOT COMPARABLE`. JSON consumers should check `comparable` before interpreting the raw means or `drifted`. The process exit codes still use the raw composite delta. A shared-task delta is descriptive, and is `null` in JSON when there are no shared IDs or task-set hashes conflict. Missing hashes alone do not establish a conflict.
+
 Compares mean score and per-task scores against a reference (a prior single run directory such as `<run_id>_run1/`, or a published awb/v2 baseline JSON). Exits 1 when the mean drops more than the threshold, 0 otherwise, so a cron job or CI step can alert on silent model or harness regressions. Warns when task-set hashes differ.
 
 ### `awb cost` - Cost per solved task
