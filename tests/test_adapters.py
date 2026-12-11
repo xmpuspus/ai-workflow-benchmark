@@ -165,6 +165,47 @@ class TestCodexCliAdapter:
         assert pricing["cached_input_per_m"] == pytest.approx(31.25)
         assert pricing["output_per_m"] == pytest.approx(1875.0)
 
+    @pytest.mark.parametrize(
+        ("event_types", "exit_code", "success"),
+        [
+            (["turn.started"], 0, False),
+            (["turn.failed"], 0, False),
+            (["turn.started", "turn.completed"], 0, True),
+            (["error", "turn.completed"], 0, True),
+            (["turn.completed"], 7, False),
+            (["turn.failed", "turn.completed"], 0, False),
+            (["turn.completed", "turn.failed"], 0, False),
+            (["turn.completed", "turn.completed"], 0, False),
+            (["turn.completed", "turn.started"], 0, False),
+        ],
+    )
+    async def test_execute_requires_completed_turn(
+        self, tmp_path, monkeypatch, event_types, exit_code, success
+    ):
+        import asyncio
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from awb.adapters.codex_cli import CodexCliAdapter
+
+        events = [{"type": kind} for kind in event_types]
+        stdout = asyncio.StreamReader()
+        for event in events:
+            stdout.feed_data((json.dumps(event) + "\n").encode())
+        stdout.feed_eof()
+        stderr = asyncio.StreamReader()
+        stderr.feed_eof()
+        proc = SimpleNamespace(stdout=stdout, stderr=stderr, returncode=exit_code, wait=AsyncMock())
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))
+        adapter = CodexCliAdapter(config_dir=tmp_path)
+        monkeypatch.setattr(adapter, "get_version", lambda: "synthetic")
+        seen = []
+        result = await adapter.execute("example", tmp_path, timeout_seconds=2, on_event=seen.append)
+        assert result.stream_events == seen == events
+        assert result.exit_code == exit_code
+        assert result.success is success
+
     def test_execute_streams_json_events_to_callback(self, tmp_path):
         import asyncio
         import json as _json
