@@ -124,6 +124,24 @@ def test_report_legacy_results_mark_missing_measurements(tmp_path):
     assert "unknown" in render_html(payload).lower()
 
 
+def test_text_report_lists_ineligible_reasons_safely_in_order(tmp_path):
+    from awb.presentation.report import build_report, render_text
+
+    run_dir = tmp_path / "sample"
+    _save_result(run_dir)
+    report = build_report(run_dir)
+    report["comparison"]["reasons"] = [
+        "missing planned task-repeat grid",
+        "missing task definition hash for Task_A\nB\x1b",
+    ]
+    lines = render_text(report).splitlines()
+    start = lines.index("Comparison: " + report["comparison"]["reason"]) + 1
+    assert lines[start : start + 2] == [
+        "  - missing planned task-repeat grid",
+        r"  - missing task definition hash for Task_A\nB\x1b",
+    ]
+
+
 def test_report_malformed_json_is_structured_error(tmp_path):
     from awb.cli import cli
 

@@ -126,7 +126,13 @@ def render_text(report: dict) -> str:
                 f"{name.title()} measured: {coverage['measured']}/{coverage['total']}; "
                 "remaining evidence is unknown or failed"
             )
-        lines.append("Comparison: " + report["comparison"]["reason"])
+        comparison = report["comparison"]
+        lines.append("Comparison: " + comparison["reason"])
+        if not comparison["eligible"]:
+            for reason in comparison["reasons"]:
+                # Reasons can include task IDs from saved records. Keep each on one terminal line.
+                display = "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in reason)
+                lines.append("  - " + display)
         lines.append("Cost: " + report["cost"]["interpretation"])
         for attempt in report["attempts"]:
             lines.append(
