@@ -59,9 +59,9 @@ awb gap                                               # capability gaps (default
 awb leaderboard --readiness --explain                 # Production Readiness Score per tool
 ```
 
-### Five-minute reproducible demo
+### Run an exploratory fast-check
 
-Run this end-to-end against the published v1.4.0 fast-check baseline. Should finish in roughly 12 minutes (fast-check now runs parallel at -j 4; 12 min measured on a real 2026-07-24 run) for ~$4 of metered spend and produce a tweetable Workflow Lift number plus a capability profile.
+Run eight tasks once to inspect readiness and trace grades. A July 24, 2026 run took about 12 minutes at `-j 4`. Wall time and metered spend depend on your setup.
 
 ```bash
 pip install awb==1.8.0
@@ -72,7 +72,7 @@ awb leaderboard --readiness --explain                # 4. composite readiness sc
 awb trace grade results/runs/<run_id>/               # 5. behavior rubric scores
 ```
 
-Compare against the published baseline at `results/baselines/claude-code-custom-1.4.0-fast-check.json`. Same `task_set_hash` means your numbers are directly comparable.
+Use the [v1.4.0 fast-check result](results/baselines/claude-code-custom-1.4.0-fast-check.json) as an exploratory reference. It records eight tasks, lists the model as `unknown`, and omits `task_set_hash`. A matching hash identifies the task set. For a controlled comparison, replay both configurations on the same tasks with a known model held fixed, matching runtime, run settings (including budgets), and grader.
 
 Speed levers: `awb warmup` caches workspaces for 10-30x faster setup, `--fast-check` gives a quick signal, `--progressive` stops early on weak tools, `--use-uv` swaps pip for uv, and `checkup --from-run` re-grades saved runs for free. See [Execution Modes](#execution-modes) below.
 

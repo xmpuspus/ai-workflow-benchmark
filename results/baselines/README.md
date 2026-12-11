@@ -2,7 +2,7 @@
 
 This directory holds the immutable per-release results AWB publishes
 alongside each tagged version. Each file is the output of `awb export`
-against a full-suite run.
+from a full-suite or fast-check run.
 
 ## File format
 
@@ -33,9 +33,8 @@ against a full-suite run.
 }
 ```
 
-The `submission.awb_version` field is what gates cross-baseline
-comparison: two baselines built against the same `awb_version` carry
-the same `task_set_hash` and are directly comparable.
+The `submission.awb_version` field records the AWB release. When present,
+`task_set_hash` identifies the task set.
 
 `submission.readiness` is the Production Readiness composite (and its 7
 sub-scores) over the run. Each run carries a `trace_grade` block with the
@@ -64,7 +63,9 @@ awb export results/runs/<run_id>/ \
 
 ## Cross-version comparison
 
-Baselines tagged for the same `task_set_hash` are directly comparable.
+For a controlled comparison, match the tasks, model, runtime, run settings,
+and grader. The v1.4.0 fast-check export records an unknown model, so use it
+as an exploratory reference and run a matched replay for comparison.
 `awb compare-submissions` accepts two baseline files and produces a
 significance-tested side-by-side report.
 
