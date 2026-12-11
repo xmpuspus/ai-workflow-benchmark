@@ -220,8 +220,16 @@ class CodexCliAdapter(ToolAdapter):
         if stderr:
             raw = f"{raw}\n{stderr}" if raw else stderr
         exit_code = proc.returncode or 0
+        # One exec invocation submits one prompt. Accept a completion even when
+        # the start was omitted, but reject conflicting or repeated turn boundaries.
+        turn_events = [
+            event["type"]
+            for event in stream_events
+            if event.get("type") in ("turn.started", "turn.completed", "turn.failed")
+        ]
+        completed = turn_events in (["turn.completed"], ["turn.started", "turn.completed"])
         return ToolResult(
-            success=exit_code == 0 and bool(stream_events),
+            success=proc.returncode == 0 and completed,
             raw_output=raw,
             stream_events=stream_events,
             exit_code=exit_code,
