@@ -1,14 +1,15 @@
 # Minting a Zenodo DOI for AWB releases
 
-Zenodo gives a citable DOI to every GitHub release of AWB so academic
-work can cite a specific version without ambiguity. The integration is
-one-time setup, then automatic on every tagged release.
+Zenodo archives published GitHub releases so researchers can cite an exact
+version. Verify the archive before publishing its DOI in the docs. A Git tag
+alone does not establish that a Zenodo archive exists.
 
 **Status: ENABLED.** The Zenodo-GitHub integration is active on
 `xmpuspus/ai-workflow-benchmark`. v1.3.0 was the first release to mint a
-DOI through this pipeline. The current version record is v1.7.0.
+DOI through this pipeline. The verified current archive is v1.8.0.
 
-- **Concept DOI** (always-latest): [10.5281/zenodo.20361437](https://doi.org/10.5281/zenodo.20361437)
+- **Concept DOI** (latest archived version): [10.5281/zenodo.20361437](https://doi.org/10.5281/zenodo.20361437)
+- **v1.8.0 version DOI**: [10.5281/zenodo.22629019](https://doi.org/10.5281/zenodo.22629019)
 - **v1.7.0 version DOI**: [10.5281/zenodo.21753418](https://doi.org/10.5281/zenodo.21753418)
 - **v1.3.0 version DOI**: [10.5281/zenodo.20361438](https://doi.org/10.5281/zenodo.20361438)
 
@@ -38,12 +39,12 @@ DOI through this pipeline. The current version record is v1.7.0.
    ```
 5. Add the version DOI to `CITATION.cff` and update the README citation. Keep
    the README badge on the concept DOI (`10.5281/zenodo.20361437`) so it always
-   resolves to the latest release.
+   resolves to the latest archived version.
 
 ## Concept DOI vs version DOI
 
 Zenodo issues two DOIs:
-- **Concept DOI**: resolves to the latest version (use in living docs)
+- **Concept DOI**: resolves to the latest archived version (use for project-level citations)
 - **Version DOI**: resolves to one specific release (use in papers)
 
 Cite the version DOI when reporting numbers; cite the concept DOI when
@@ -60,8 +61,8 @@ After the DOI is minted, the citation in a paper looks like:
   month        = aug,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {1.7.0},
-  doi          = {10.5281/zenodo.21753418},
-  url          = {https://doi.org/10.5281/zenodo.21753418}
+  version      = {1.8.0},
+  doi          = {10.5281/zenodo.22629019},
+  url          = {https://doi.org/10.5281/zenodo.22629019}
 }
 ```
