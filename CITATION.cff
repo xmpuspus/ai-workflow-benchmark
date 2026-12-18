@@ -9,10 +9,10 @@ authors:
 identifiers:
   - type: doi
     value: "10.5281/zenodo.20361437"
-    description: "Concept DOI (always resolves to latest release)"
+    description: "Concept DOI (latest archived version)"
   - type: doi
-    value: "10.5281/zenodo.21753418"
-    description: "Version DOI (v1.7.0)"
+    value: "10.5281/zenodo.22629019"
+    description: "Version DOI (v1.8.0)"
 repository-code: "https://github.com/xmpuspus/ai-workflow-benchmark"
 url: "https://github.com/xmpuspus/ai-workflow-benchmark"
 abstract: >
@@ -32,5 +32,5 @@ keywords:
   - workflow-evaluation
   - shipping-discipline
 license: MIT
-version: "1.7.0"
-date-released: "2026-08-01"
+version: "1.8.0"
+date-released: "2026-09-07"

@@ -27,7 +27,7 @@ AWB records task outcomes, execution traces, usage, and available quality checks
 
 Related work measures complementary axes. [HAL](https://arxiv.org/abs/2510.11977) analyzes agent traces with LLM judges across 11 tasks at 2.5B-token scale. [Artificial Analysis](https://artificialanalysis.ai/agents/coding-agents) publishes harness comparisons that hold the model constant. [SWE-bench](https://www.swebench.com/) and [SWE-bench Pro](https://scaleapi.github.io/SWE-bench_Pro-os/) score patches against real GitHub issues. [LiveCodeBench](https://arxiv.org/abs/2403.07974) addresses contamination with time-segmented contest problems. [METR RE-Bench](https://arxiv.org/abs/2411.15114) compares humans and agents in matched ML-engineering environments.
 
-AWB combines local configuration experiments with deterministic trace rubrics over OpenTelemetry-aligned `.trace.jsonl` artifacts. Default vanilla-versus-custom runs and `awb ab` provide exploratory paired summaries. The [controlled experiment workflow](docs/evidence-workflow.md) freezes inputs and checks a separate holdout before confirmation. See [METHODOLOGY.md#related-work](METHODOLOGY.md#related-work) for citation details.
+AWB combines local configuration experiments with deterministic trace rubrics over OpenTelemetry-aligned `.trace.jsonl` artifacts. Default vanilla-versus-custom runs and `awb ab` provide exploratory paired summaries. The [controlled experiment workflow](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/evidence-workflow.md) freezes inputs and checks a separate holdout before confirmation. See [METHODOLOGY.md#related-work](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/METHODOLOGY.md#related-work) for citation details.
 
 ## What's New in v1.8.0
 
@@ -39,7 +39,7 @@ AWB combines local configuration experiments with deterministic trace rubrics ov
 - **Frozen experiments:** plan, execute, assess, and bundle a controlled instruction-file comparison. Holdout work needs development evidence, task controls, and separate admission. Imported holdout arrays remain inconclusive.
 - **Behavioral task checks:** repaired BF-001, BF-009, and CR-007 oracles reject trivial solutions. Scanner failures remain visible, and results preserve pre-existing security counts.
 
-See the [configuration comparison guide](docs/evidence-workflow.md) and [execution boundaries](docs/SECURITY.md). Controlled execution currently supports Claude instruction changes. User studies, independent replay, and representative holdout validation remain separate evidence gates.
+See the [configuration comparison guide](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/evidence-workflow.md) and [execution boundaries](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/SECURITY.md). Controlled execution currently supports Claude instruction changes. User studies, independent replay, and representative holdout validation remain separate evidence gates.
 
 ## Quick Start
 
@@ -72,7 +72,7 @@ awb leaderboard --readiness --explain                # 4. composite readiness sc
 awb trace grade results/runs/<run_id>/               # 5. behavior rubric scores
 ```
 
-Use the [v1.4.0 fast-check result](results/baselines/claude-code-custom-1.4.0-fast-check.json) as an exploratory reference. It records eight tasks, lists the model as `unknown`, and omits `task_set_hash`. A matching hash identifies the task set. For a controlled comparison, replay both configurations on the same tasks with a known model held fixed, matching runtime, run settings (including budgets), and grader.
+Use the [v1.4.0 fast-check result](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/results/baselines/claude-code-custom-1.4.0-fast-check.json) as an exploratory reference. It records eight tasks, lists the model as `unknown`, and omits `task_set_hash`. A matching hash identifies the task set. For a controlled comparison, replay both configurations on the same tasks with a known model held fixed, matching runtime, run settings (including budgets), and grader.
 
 Speed levers: `awb warmup` caches workspaces for 10-30x faster setup, `--fast-check` gives a quick signal, `--progressive` stops early on weak tools, `--use-uv` swaps pip for uv, and `checkup --from-run` re-grades saved runs for free. See [Execution Modes](#execution-modes) below.
 
@@ -90,7 +90,7 @@ Clone repo at pinned SHA
 
 Each task starts from a fresh `git clone` at a pinned commit. Every tool gets the same prompt, the same timeout, and the same verification suite. Results are scored with sigmoid normalization so scores are never negative and never collapse at the boundary.
 
-> **Execution boundary:** Host runs execute trusted repository and task code with your permissions. `awb run --container-image IMAGE` adds an explicit offline Docker boundary for prepared images. Controlled experiments and task controls remain host execution. See [docs/SECURITY.md](docs/SECURITY.md) for the exact limits.
+> **Execution boundary:** Host runs execute trusted repository and task code with your permissions. `awb run --container-image IMAGE` adds an explicit offline Docker boundary for prepared images. Controlled experiments and task controls remain host execution. See [docs/SECURITY.md](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/SECURITY.md) for the exact limits.
 
 ## Scoring System
 
@@ -274,9 +274,9 @@ awb cost results/runs/<run_dir>/
 
 The loop, recorded live against a real merged PR ([xmpuspus/cloudwright#69](https://github.com/xmpuspus/cloudwright/pull/69), a production bug fix with its own regression test):
 
-![awb task from-pr mining a real merged PR, validating it, and loading it with awb run --tasks-dir](demos/from-pr.gif)
+![awb task from-pr mining a real merged PR, validating it, and loading it with awb run --tasks-dir](https://raw.githubusercontent.com/xmpuspus/ai-workflow-benchmark/main/demos/from-pr.gif)
 
-`from-pr` pins the pre-merge commit, overlays the PR's test files onto the old tree (tests exist, implementation does not), and writes a schema-valid task YAML with provenance stamped `real_pr`. Two caveats. First, the test-file overlay resolves objects through AWB's local mirror cache, then falls back to fetching from GitHub; if both miss, refresh the mirror with `awb warmup --clear`. Second, a mined task executes the PR's own test and setup code on your machine during benchmark runs, so only mine repos you trust (see [docs/SECURITY.md](docs/SECURITY.md)).
+`from-pr` pins the pre-merge commit, overlays the PR's test files onto the old tree (tests exist, implementation does not), and writes a schema-valid task YAML with provenance stamped `real_pr`. Two caveats. First, the test-file overlay resolves objects through AWB's local mirror cache, then falls back to fetching from GitHub; if both miss, refresh the mirror with `awb warmup --clear`. Second, a mined task executes the PR's own test and setup code on your machine during benchmark runs, so only mine repos you trust (see [docs/SECURITY.md](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/SECURITY.md)).
 
 ## CLI Reference
 
@@ -398,7 +398,7 @@ Checks all 100 task YAML files against the schema, including partial credit sum-
 
 ### `awb experiment` - Freeze and check a comparison
 
-Create a plan without model calls, run its declared schedule explicitly, and check complete paired evidence before a holdout decision. The current executor supports instruction changes for `claude-code-custom`. See the [configuration comparison guide](docs/evidence-workflow.md) for supported inputs, costs, task controls, and replay requirements.
+Create a plan without model calls, run its declared schedule explicitly, and check complete paired evidence before a holdout decision. The current executor supports instruction changes for `claude-code-custom`. See the [configuration comparison guide](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/evidence-workflow.md) for supported inputs, costs, task controls, and replay requirements.
 
 ### `awb report` - Read saved evidence
 
@@ -494,7 +494,7 @@ constraints:
   timeout_seconds: 1800
 ```
 
-Run `awb validate` to check your task before opening a PR. Full guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+Run `awb validate` to check your task before opening a PR. Full guide: [CONTRIBUTING.md](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/CONTRIBUTING.md)
 
 ## Supported Tools
 
@@ -671,36 +671,36 @@ Product audit fixes: 27 findings across observability, scoring, reliability, per
 <details>
 <summary>Older releases</summary>
 
-See [CHANGELOG.md](CHANGELOG.md) for the full history (v1.0.0, v0.5.x, v0.4.x, v0.3.x, v0.2.x, v0.1.0).
+See [CHANGELOG.md](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/CHANGELOG.md) for the full history (v1.0.0, v0.5.x, v0.4.x, v0.3.x, v0.2.x, v0.1.0).
 
 </details>
 
 ## Links
 
-- [Methodology](METHODOLOGY.md) - Fair comparison principles, metric definitions, related work, known limitations
-- [Architecture](ARCHITECTURE.md) - Module graph, data models, pipeline diagrams
-- [Contributing](CONTRIBUTING.md) - Adding tasks, tools, and submitting results
+- [Methodology](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/METHODOLOGY.md) - Fair comparison principles, metric definitions, related work, known limitations
+- [Architecture](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/ARCHITECTURE.md) - Module graph, data models, pipeline diagrams
+- [Contributing](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/CONTRIBUTING.md) - Adding tasks, tools, and submitting results
 - [PyPI](https://pypi.org/project/awb/) - `pip install awb`
 
 ## Citing AWB
 
-If you use AWB in research, cite it via Zenodo. The v1.7.0 archive has DOI
-[`10.5281/zenodo.21753418`](https://doi.org/10.5281/zenodo.21753418). The concept
+If you use AWB in research, cite it via Zenodo. The v1.8.0 archive has DOI
+[`10.5281/zenodo.22629019`](https://doi.org/10.5281/zenodo.22629019). The concept
 DOI [`10.5281/zenodo.20361437`](https://doi.org/10.5281/zenodo.20361437) always
-resolves to the latest release. Machine-readable metadata lives in
-[CITATION.cff](CITATION.cff) and [codemeta.json](codemeta.json); the release
-process is in [docs/zenodo-doi.md](docs/zenodo-doi.md).
+points to the latest archived version. Cite the version DOI for the results you report. Machine-readable metadata lives in
+[CITATION.cff](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/CITATION.cff) and [codemeta.json](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/codemeta.json); the release
+process is in [docs/zenodo-doi.md](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/zenodo-doi.md).
 
 ```bibtex
 @software{puspus_awb_2026,
   author    = {Puspus, Xavier},
   title     = {{AWB: AI Workflow Benchmark}},
-  version   = {1.7.0},
+  version   = {1.8.0},
   year      = {2026},
-  month     = aug,
+  month     = sep,
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.21753418},
-  url       = {https://doi.org/10.5281/zenodo.21753418}
+  doi       = {10.5281/zenodo.22629019},
+  url       = {https://doi.org/10.5281/zenodo.22629019}
 }
 ```
 
