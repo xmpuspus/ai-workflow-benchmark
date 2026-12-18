@@ -58,7 +58,7 @@ After the DOI is minted, the citation in a paper looks like:
 @software{puspus_awb_2026,
   author       = {Puspus, Xavier},
   title        = {{AWB: AI Workflow Benchmark}},
-  month        = aug,
+  month        = sep,
   year         = 2026,
   publisher    = {Zenodo},
   version      = {1.8.0},

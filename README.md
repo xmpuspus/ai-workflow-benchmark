@@ -697,7 +697,7 @@ process is in [docs/zenodo-doi.md](https://github.com/xmpuspus/ai-workflow-bench
   title     = {{AWB: AI Workflow Benchmark}},
   version   = {1.8.0},
   year      = {2026},
-  month     = aug,
+  month     = sep,
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.22629019},
   url       = {https://doi.org/10.5281/zenodo.22629019}
