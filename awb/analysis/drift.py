@@ -25,6 +25,7 @@ class ReferenceScores:
     task_set_hash: str | None = None
     tool: str | None = None
     mixed_task_set_hashes: bool = False
+    missing_attempt_hash: bool = False
 
 
 @dataclass
@@ -84,6 +85,9 @@ def _reference_from_results(label: str, results) -> ReferenceScores:
         mean_score=round(mean_score, 1),
         task_set_hash=next(iter(hashes)) if len(hashes) == 1 else None,
         mixed_task_set_hashes=len(hashes) > 1,
+        missing_attempt_hash=any(
+            not isinstance(r.task_set_hash, str) or not r.task_set_hash.strip() for r in results
+        ),
         tool=_single_tool(results),
     )
 

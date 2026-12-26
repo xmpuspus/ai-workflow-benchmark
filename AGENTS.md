@@ -30,6 +30,7 @@ The repository targets Python 3.11 and newer, uses dataclasses for data structur
 - Checkup verdicts are conservative. Weak evidence becomes `UNTESTED`, not `HELD` or `BROKEN`.
 - Escape all user-file-derived strings before interpolating them into Rich markup.
 - Keep exit codes stable for gating commands: 0 clean, 1 findings, 2 tool or environment failure.
+  Only `awb drift --require-task-provenance` also exits 3 when the provenance check refuses comparison without a score verdict.
 - Task partial-credit criteria must total 100 points. Keep repository commits pinned.
 
 ## Codex support

@@ -8,7 +8,7 @@ import sys
 import click
 from rich.table import Table
 
-from awb.analysis.drift import compute_drift, load_reference
+from awb.analysis.drift import ReferenceScores, compute_drift, load_reference
 from awb.commands._shared import (
     BAD,
     INFO,
@@ -21,6 +21,21 @@ from awb.commands._shared import (
     resolve_run_dir_or_exit,
     score_style,
 )
+
+
+def _provenance_error(current: ReferenceScores, baseline: ReferenceScores) -> str | None:
+    for side, scores in (("current", current), ("baseline", baseline)):
+        if scores.missing_attempt_hash:
+            return f"{side} lacks a task-set hash on one or more attempts"
+        if scores.mixed_task_set_hashes:
+            return f"{side} contains mixed task-set hashes"
+        if not scores.task_set_hash or not scores.task_set_hash.strip():
+            return f"{side} lacks a task-set hash"
+    if current.task_set_hash != baseline.task_set_hash:
+        return "task-set hashes differ"
+    if current.per_task.keys() != baseline.per_task.keys():
+        return "task IDs differ"
+    return None
 
 
 @click.command()
@@ -46,19 +61,28 @@ from awb.commands._shared import (
     default="text",
     help="Output format. 'json' emits the DriftReport as a JSON document on stdout.",
 )
-def drift(run_dir: str | None, baseline_path: str, threshold: float, fmt: str):
+@click.option(
+    "--require-task-provenance",
+    is_flag=True,
+    help="Require identical task IDs and matching task-set hashes. Exit 3 on refusal.",
+)
+def drift(
+    run_dir: str | None,
+    baseline_path: str,
+    threshold: float,
+    fmt: str,
+    require_task_provenance: bool,
+):
     """Compare a fresh run against a reference and flag regressions.
 
     RUN_DIR defaults to the most recently saved run (see --last-run plumbing
     in _shared.py) when omitted, or when passed the literal "last".
 
-    Exit code contract: exits 1 when the composite has drifted past --threshold
-    (in both --format text and --format json), exits 2 when run_dir is omitted
-    and no run has been saved, or when an explicit run_dir doesn't exist,
-    exits 0 otherwise. For unequal coverage, the exit code still tracks the
-    raw composite delta; check the JSON comparable field before treating it as
-    an equivalent benchmark. Intended for cron/CI regression watch - models and
-    harnesses update silently.
+    Exit 1 for a drop beyond --threshold or empty input, 2 for usage or load
+    errors, and 0 otherwise. By default the raw score determines the verdict
+    even with unequal coverage. --require-task-provenance exits 3 without a
+    verdict when task identity cannot be established. It does not check model,
+    runtime, budget or grader.
     """
     resolved = resolve_run_dir_or_exit(run_dir, fmt)
     if (run_dir is None or run_dir == "last") and fmt == "text":
@@ -84,6 +108,13 @@ def drift(run_dir: str | None, baseline_path: str, threshold: float, fmt: str):
         else:
             console.print(f"[{BAD}]No results found in run dir or baseline[/{BAD}]")
         sys.exit(1)
+
+    if require_task_provenance and (reason := _provenance_error(current, reference)):
+        if fmt == "json":
+            click.echo(json.dumps({"error": "task provenance check failed", "reason": reason}))
+        else:
+            click.echo(f"Comparison refused: {reason}")
+        sys.exit(3)
 
     report = compute_drift(current, reference, threshold)
 
