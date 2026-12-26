@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import math
 import shlex
 from collections import Counter
 from pathlib import Path
@@ -49,8 +50,12 @@ def build_report(run_dir: Path) -> dict:
         }
     cohort = assess_cohort_coverage(results)
     attempts = []
+    positive = 0
     for r in results:
         error = r.outcome.error
+        maximum = r.outcome.partial_credit_max
+        has_max = type(maximum) in (int, float) and 0 < maximum < math.inf
+        positive += has_max
         attempts.append(
             {
                 "task_id": r.task_id,
@@ -60,6 +65,11 @@ def build_report(run_dir: Path) -> dict:
                 "stage": getattr(r, "execution_stage", "unknown"),
                 "termination_reason": getattr(r, "termination_reason", ""),
                 "error": str(error) if error else None,
+                "grading_evidence": (
+                    "positive grading denominator recorded"
+                    if has_max
+                    else "no positive grading denominator recorded"
+                ),
                 "partial_credit": r.outcome.partial_credit_score,
                 "partial_credit_max": r.outcome.partial_credit_max,
                 "elapsed_seconds": r.metrics.wall_clock_seconds,
@@ -82,6 +92,10 @@ def build_report(run_dir: Path) -> dict:
         "tools": dict(sorted(tools.items())),
         "failed_tasks": failed,
         "coverage": coverage,
+        "grading_coverage": {
+            "with_positive_denominator": positive,
+            "without_positive_denominator": len(results) - positive,
+        },
         "comparison": {
             "eligible": cohort.eligible,
             "reasons": cohort.reasons,
@@ -105,6 +119,13 @@ def build_report(run_dir: Path) -> dict:
     }
 
 
+def _grading_summary(report: dict) -> str:
+    return (
+        "Attempts with a positive grading denominator: {with_positive_denominator}. "
+        "Without one: {without_positive_denominator}."
+    ).format(**report["grading_coverage"])
+
+
 def render_text(report: dict) -> str:
     """Render the stable report payload for a terminal without Rich markup."""
     counts = report["counts"]
@@ -121,6 +142,8 @@ def render_text(report: dict) -> str:
     if report.get("failed_tasks"):
         lines.append("Failed tasks: " + ", ".join(report["failed_tasks"]))
     if report.get("coverage"):
+        if "grading_coverage" in report:
+            lines.append(_grading_summary(report))
         for name, coverage in report["coverage"].items():
             lines.append(
                 f"{name.title()} measured: {coverage['measured']}/{coverage['total']}; "
@@ -139,6 +162,8 @@ def render_text(report: dict) -> str:
                 f"{attempt['task_id']}: {attempt['correctness']}; "
                 f"execution {attempt['execution_status']}; stage {attempt['stage']}"
             )
+            if "grading_evidence" in attempt:
+                lines[-1] += "; " + attempt["grading_evidence"]
             if attempt["correctness"] != "passed":
                 lines.append("Preview recovery: " + attempt["recovery_command"])
     lines.append("Next step: " + report["next_step"])
@@ -158,8 +183,11 @@ def render_html(report: dict) -> str:
     next_step = html.escape(report["next_step"])
     evidence = ""
     if report.get("coverage"):
-        evidence = (
-            "<h2>Evidence coverage</h2><ul>"
+        evidence = "<h2>Evidence coverage</h2>"
+        if "grading_coverage" in report:
+            evidence += f"<p>{html.escape(_grading_summary(report))}</p>"
+        evidence += (
+            "<ul>"
             + "".join(
                 f"<li>{html.escape(name.title())}: "
                 f"{values['measured']}/{values['total']} measured. "
@@ -188,9 +216,12 @@ def render_html(report: dict) -> str:
                 ("Error", attempt["error"] or "None recorded"),
                 ("Trace", attempt["trace_path"] or "Not recorded"),
             )
+            label = attempt["correctness"]
+            if "grading_evidence" in attempt:
+                label += f" ({attempt['grading_evidence']})"
             evidence += (
                 f"<details><summary>{html.escape(attempt['task_id'])}: "
-                f"{html.escape(attempt['correctness'])}</summary><div class='attempt'><dl>"
+                f"{html.escape(label)}</summary><div class='attempt'><dl>"
                 + "".join(
                     f"<dt>{label}</dt><dd>{html.escape(str(value))}</dd>" for label, value in fields
                 )
