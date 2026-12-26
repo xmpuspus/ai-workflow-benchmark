@@ -376,6 +376,8 @@ When task coverage differs or the recorded task-set hashes conflict within or be
 
 Compares mean score and per-task scores against a reference (a prior single run directory such as `<run_id>_run1/`, or a published awb/v2 baseline JSON). Exits 1 when the mean drops more than the threshold, 0 otherwise, so a cron job or CI step can alert on silent model or harness regressions. Warns when task-set hashes differ.
 
+With `--require-task-provenance`, both inputs must have identical task IDs and matching nonblank task-set hashes. Every run directory attempt needs a hash. For awb/v2 the check uses `submission.task_set_hash`, which the bundled fast-check baseline lacks. Failure exits 3 without a score verdict. JSON contains only `error` and `reason`. Matching inputs keep the usual threshold behavior. Model, runtime, budget and grader may still differ.
+
 ### `awb cost` - Cost per solved task
 
 ```bash

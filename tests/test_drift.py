@@ -452,3 +452,60 @@ def test_internal_hash_conflict(tmp_path, mixed_side, fmt):
         assert report["comparable"] is False
         assert report["shared_task_count"] == 2
         assert report["shared_task_delta"] is None
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+@pytest.mark.parametrize("side", ["current", "baseline"])
+@pytest.mark.parametrize(
+    "rows,reason",
+    [
+        ([("A", "")], "lacks"),
+        ([("A", "j")], "hashes differ"),
+        ([("A", "h"), ("A", "j")], "mixed"),
+        ([("A", "h"), ("A", "")], "attempts"),
+        ([("A", "h"), ("A", " ")], "attempts"),
+        ([("A", "h"), ("B", "h")], "task IDs differ"),
+        ([("B", "h")], "task IDs differ"),
+    ],
+)
+def test_provenance_refusal(tmp_path, fmt, side, rows, reason):
+    for name in ("current", "baseline"):
+        path = tmp_path / name
+        path.mkdir()
+        for i, (tid, digest) in enumerate(rows if name == side else [("A", "h")]):
+            _write_result(path, tid, task_set_hash=digest, filename=f"{i}.json")
+
+    args = [str(tmp_path / "current"), "--baseline", str(tmp_path / "baseline"), "--format", fmt]
+    result = CliRunner().invoke(drift, [*args, "--require-task-provenance"])
+    assert result.exit_code == 3
+    if fmt == "json":
+        payload = json.loads(result.output)
+        assert set(payload) == {"error", "reason"}
+        assert reason in payload["reason"]
+    else:
+        assert "Comparison refused" in result.output
+        assert reason in result.output
+        assert "Composite Drift" not in result.output
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+@pytest.mark.parametrize("score,expected", [(95, 0), (94.9, 1)])
+@pytest.mark.parametrize("digest", ["h", ""])
+def test_provenance_v2(tmp_path, fmt, score, expected, digest):
+    current = tmp_path / "current"
+    current.mkdir()
+    _write_result(current, "BF-001", score=score, task_set_hash="h")
+    baseline = tmp_path / "baseline.json"
+    data = _baseline_json(task_scores={"BF-001": [(100, 100)]}, task_set_hash=digest)
+    baseline.write_text(json.dumps(data))
+    args = [str(current), "--baseline", str(baseline), "--format", fmt]
+    runner = CliRunner()
+    default = runner.invoke(drift, args)
+    assert default.exit_code == expected
+    strict = runner.invoke(drift, [*args, "--require-task-provenance"])
+    if digest:
+        assert strict.exit_code == expected
+        assert strict.output == default.output
+    else:
+        assert strict.exit_code == 3
+        assert "baseline lacks a task-set hash" in strict.output

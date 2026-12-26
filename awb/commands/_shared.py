@@ -5,7 +5,7 @@ emit_json) is used by every awb subcommand so output looks like one tool, not
 nine different dialects.
 
 Exit code contract (project-wide, added v1.6): every analysis/probe command
-that can fail meaningfully uses the same three codes, so cron/CI can branch on
+that can fail meaningfully uses these codes by default, so cron/CI can branch on
 exit status without reading output.
     0 = clean, ran fine, nothing to flag
     1 = real finding, drift beyond threshold, a BROKEN rule, a structural
@@ -15,6 +15,8 @@ exit status without reading output.
         setup/load crash, or (for --last-run consumers) no saved run to
         resolve, or an explicit run_dir/baseline path that doesn't exist.
         Distinct from "ran fine and found a problem".
+    3 = only for drift --require-task-provenance when the task provenance
+        check refuses comparison without a score verdict.
 Applies to checkup, drift, ab, validate, and the --last-run consumers
 (gap, cost, trace grade). Keep it stable, do not repurpose a code.
 """
