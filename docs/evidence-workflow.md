@@ -19,6 +19,13 @@ awb report last --format html --output report.html
 
 The report separates patch correctness from execution status. It shows missing security, lint, regression, and cost evidence. Unknown evidence does not mean a clean result. Old results stay readable, but missing identity fields can prevent comparison.
 
+## Interpret a saved report
+
+1. **Match the tasks.** For two saved runs, `awb drift current --baseline reference --require-task-provenance` checks task IDs and recorded task-set hashes. Exit 3 means the check refused a score verdict. Even when it passes, check the model, runtime, budget and grader separately.
+2. **Read the counts.** `grading_coverage` counts attempts with and without a finite positive `partial_credit_max`. A 0/100 and a 0/0 can both count as failed. Only the first has a positive maximum. Read each attempt’s `grading_evidence`, `execution_status` and `stage` together. A timeout can still have a recorded score.
+3. **Review the task and verifier.** Compare the request with the original code and tests at the pinned commit. Check that the original exhibits the problem and that tests accept a different correct implementation. Have an independent reviewer inspect [control receipts](task-review.md) for the same task and evaluator. Expect full credit for a known good fix and zero for both unchanged code and a deliberately faulty variant. Investigate any mismatch before relying on the score.
+4. **Check what lasts.** Define the expected state after a relevant event. For example, after a restart and a late record, a scheduled import should contain that record exactly once. Look for a separate replay receipt with the observed state. If none exists, report that behavior as unverified.
+
 ## Freeze the question before the results
 
 Use one candidate change, such as a shorter instruction file. Keep the model, task definitions, budget, and safety policy the same in both arms. Do not remove permission rules to create a baseline.

@@ -331,11 +331,18 @@ LLM-judged trace analyses.
   [arXiv:2310.06770](https://arxiv.org/abs/2310.06770). Patch-style scoring
   against real Python GitHub issues; AWB inherits the "real repo at pinned
   SHA" discipline but scores beyond binary pass/fail.
-- **SWE-bench Pro.** Chen et al., 2025.
-  [arXiv:2509.16941](https://arxiv.org/abs/2509.16941). Contamination-
-  resistant successor with held-out and commercial repos. Informs AWB's
-  v1.3 fresh-task roadmap; AWB's `contamination_risk` field uses the
-  same vocabulary.
+- **SWE-bench Pro.** [Deng et al. (2025)](https://arxiv.org/abs/2509.16941)
+  designed the benchmark to reduce contamination. In a separate
+  [July 2026 audit](https://openai.com/index/separating-signal-from-noise-coding-evaluations/),
+  OpenAI estimated that about 30% of the 731 public tasks were broken and
+  withdrew its recommendation to adopt the benchmark. Its automated review
+  flagged 200 tasks and human reviewers identified 249. Both counts concern
+  the same split. One failure mode was tests that reject valid alternatives.
+- **Production Engineering Benchmark (PEB).** In a [December 2026 preprint](https://arxiv.org/abs/2612.37838),
+  Dubey et al. describe 41 tasks graded on system state after events such
+  as restarts, scheduled runs and late data arrivals. Among runs that agents
+  marked done, 76% scored below 0.5. Neither study estimates AWB’s error
+  rate. See [how to interpret a saved report](docs/evidence-workflow.md#interpret-a-saved-report).
 - **HAL (Holistic Agent Leaderboard).** Stein et al., 2025.
   [arXiv:2510.11977](https://arxiv.org/abs/2510.11977). 11-benchmark
   aggregation with LLM-judged trace analysis at 2.5B-token scale. AWB's

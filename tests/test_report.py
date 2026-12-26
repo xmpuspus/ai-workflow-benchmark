@@ -202,6 +202,7 @@ def test_report_grading_coverage(tmp_path):
     ]
     for output in (render_text(report), render_html(report)):
         assert "Attempts with a positive grading denominator: 3. Without one: 2." in output
+        assert "Coverage alone cannot establish that the tests match the task" in output
         assert output.count(missing) == 2
         assert "0%" not in output
     report["attempts"][0]["grading_evidence"] = "<unknown>"

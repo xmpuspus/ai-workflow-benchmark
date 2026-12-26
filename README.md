@@ -19,7 +19,9 @@
 
 ## Why This Exists
 
-The 2025 Stack Overflow Developer Survey shows 84% of professional developers using AI in their workflow, up from 76% the year before. Yet only 33% trust AI accuracy while 46% actively distrust it ([survey.stackoverflow.co/2025/ai](https://survey.stackoverflow.co/2025/ai)). [METR's RCT of 16 experienced open-source maintainers](https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/) found that AI tooling **increased** task completion time by 19%. Developers self-reported a 20% speedup, a 39-point gap between perception and reality ([arXiv:2507.09089](https://arxiv.org/abs/2507.09089)). Static issue benchmarks such as [SWE-bench](https://www.swebench.com/) measure model ability in isolation. [SWE-bench Pro](https://scaleapi.github.io/SWE-bench_Pro-os/) ([arXiv:2509.16941](https://arxiv.org/abs/2509.16941)) addresses contamination at scale but still scores patches, not whether a workflow can ship.
+The 2025 Stack Overflow Developer Survey shows 84% of professional developers using AI in their workflow, up from 76% the year before. Yet only 33% trust AI accuracy while 46% actively distrust it ([survey.stackoverflow.co/2025/ai](https://survey.stackoverflow.co/2025/ai)). [METR's RCT of 16 experienced open-source maintainers](https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/) found that AI tooling **increased** task completion time by 19%. Developers self-reported a 20% speedup, a 39-point gap between perception and reality ([arXiv:2507.09089](https://arxiv.org/abs/2507.09089)).
+
+[SWE-bench Pro](https://arxiv.org/abs/2509.16941) aims to reduce contamination. A separate question is whether the tests reward a correct fix. [OpenAI’s audit of the public split](https://openai.com/index/separating-signal-from-noise-coding-evaluations/) found cases where tests required details the task never specified.
 
 AWB records task outcomes, execution traces, usage, and available quality checks for a **tool + configuration + workflow + model**. Its 100 bundled tasks form a development corpus built on pinned open-source repositories. Missing measurements stay unknown. Reviewed tasks, complete comparable evidence, and independent replay are needed before making broader performance claims.
 
@@ -407,6 +409,11 @@ Create a plan without model calls, run its declared schedule explicitly, and che
 `awb report [RUN_DIR|last]` renders a local text, JSON, or HTML summary from saved result files. It
 does not call an adapter, authenticate a CLI, or run a model. Use `awb quickstart` for the free
 local setup check; use `awb quickstart --check-auth` only when you want to verify CLI login state.
+
+A saved **0/100** records zero credit against a positive maximum. **0/0** records no positive
+maximum. Both can appear under Failed. Check the execution stage before interpreting either.
+Use the [saved evidence checklist](https://github.com/xmpuspus/ai-workflow-benchmark/blob/main/docs/evidence-workflow.md#interpret-a-saved-report)
+to review task identity, grading coverage, test validity and behavior after release.
 
 ### `awb info` - Task details
 
