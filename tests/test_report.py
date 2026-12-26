@@ -162,3 +162,91 @@ def test_report_html_escapes_task_values_and_shows_recovery(tmp_path):
     rendered = render_html(payload)
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
+
+
+def test_report_grading_coverage(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    cases = [
+        ("completed", "complete", 0, 100),
+        ("timed_out", "agent", 0, 0),
+        ("completed", "complete", 100, 100),
+        ("timed_out", "complete", 20, 100),
+        ("unknown", "pending", 0, 0),
+    ]
+    for i, (status, stage, score, maximum) in enumerate(cases):
+        outcome = {"success": score == 100, "partial_credit_score": score}
+        outcome["partial_credit_max"] = maximum
+        data = {
+            "task_id": f"T{i}",
+            "tool": "synthetic",
+            "run_id": "saved",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "outcome": outcome,
+        }
+        if status != "unknown":
+            data["execution"] = {"status": status, "stage": stage}
+        (tmp_path / f"{i}.json").write_text(json.dumps(data))
+
+    report = build_report(tmp_path)
+    assert report["counts"] == {"results": 5, "passed": 1, "failed": 4, "tasks": 5}
+    assert report["grading_coverage"] == {
+        "with_positive_denominator": 3,
+        "without_positive_denominator": 2,
+    }
+    assert report["attempts"][0]["correctness"] == "failed"
+    missing = "no positive grading denominator recorded"
+    recorded = "positive grading denominator recorded"
+    assert [a["grading_evidence"] for a in report["attempts"]] == [
+        recorded, missing, recorded, recorded, missing
+    ]
+    for output in (render_text(report), render_html(report)):
+        assert "Attempts with a positive grading denominator: 3. Without one: 2." in output
+        assert output.count(missing) == 2
+        assert "0%" not in output
+    report["attempts"][0]["grading_evidence"] = "<unknown>"
+    assert "&lt;unknown&gt;" in render_html(report)
+
+
+def test_report_rejects_missing_denominator(tmp_path):
+    from awb.cli import cli
+
+    run_dir = tmp_path / "incomplete"
+    _save_result(run_dir)
+    path = next(run_dir.glob("*.json"))
+    data = json.loads(path.read_text())
+    del data["outcome"]["partial_credit_max"]
+    path.write_text(json.dumps(data))
+    result = CliRunner().invoke(cli, ["report", str(run_dir), "--format", "json"])
+    assert result.exit_code == 2
+    payload = json.loads(result.output)
+    assert payload["status"] == "error"
+    assert "partial_credit_max" in payload["error"]
+
+
+def test_report_excludes_boolean_and_nonfinite_denominators(tmp_path):
+    from awb.presentation.report import build_report
+
+    run_dir = tmp_path / "invalid"
+    _save_result(run_dir)
+    path = next(run_dir.glob("*.json"))
+    data = json.loads(path.read_text())
+    for maximum in (True, float("nan"), float("inf"), -1):
+        data["outcome"]["partial_credit_max"] = maximum
+        path.write_text(json.dumps(data))
+        assert build_report(run_dir)["grading_coverage"]["with_positive_denominator"] == 0
+
+
+def test_render_report_without_grading_fields(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    run_dir = tmp_path / "older"
+    _save_result(run_dir)
+    report = build_report(run_dir)
+    del report["grading_coverage"]
+    del report["attempts"][0]["grading_evidence"]
+    text = render_text(report)
+    html = render_html(report)
+    assert "grading denominator" not in text + html
+    assert "BF-001: passed; execution unknown; stage pending" in text.splitlines()
+    assert "<summary>BF-001: passed</summary>" in html
