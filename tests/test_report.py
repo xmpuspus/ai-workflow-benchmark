@@ -251,3 +251,47 @@ def test_render_report_without_grading_fields(tmp_path):
     assert "grading denominator" not in text + html
     assert "BF-001: passed; execution unknown; stage pending" in text.splitlines()
     assert "<summary>BF-001: passed</summary>" in html
+
+
+def test_report_execution_summary_separates_passes_from_completion(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    cases = [("completed", 100), ("timed_out", 100), ("timed_out", 20), (None, 100)]
+    for i, (status, score) in enumerate(cases):
+        data = {
+            "task_id": f"T{i}",
+            "tool": "synthetic",
+            "run_id": "saved",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "outcome": {
+                "success": score == 100,
+                "partial_credit_score": score,
+                "partial_credit_max": 100,
+            },
+        }
+        if status is not None:
+            data["execution"] = {"status": status, "stage": "complete"}
+        (tmp_path / f"{i}.json").write_text(json.dumps(data))
+
+    report = build_report(tmp_path)
+    assert report["counts"] == {"results": 4, "passed": 3, "failed": 1, "tasks": 4}
+    assert report["failed_tasks"] == ["T2"]
+    for output in (render_text(report), render_html(report)):
+        assert "Recorded execution: completed 1, timed_out 2, unknown 1." in output
+        assert "Among passed outcomes: completed 1, timed_out 1, unknown 1." in output
+
+
+def test_report_displays_unrecognized_execution_status_safely(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    run_dir = tmp_path / "saved"
+    _save_result(run_dir)
+    report = build_report(run_dir)
+    raw = "<custom>\nstate\x1b"
+    report["attempts"][0]["execution_status"] = raw
+    text = render_text(report)
+    html = render_html(report)
+    assert "Recorded execution: other 1. Among passed outcomes: other 1." in text
+    assert r"<custom>\nstate\x1b" in text
+    assert r"&lt;custom&gt;\nstate\x1b" in html
+    assert report["attempts"][0]["execution_status"] == raw

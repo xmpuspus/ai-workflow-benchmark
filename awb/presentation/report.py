@@ -119,6 +119,31 @@ def build_report(run_dir: Path) -> dict:
     }
 
 
+def _execution_summary(attempts: list[dict]) -> str:
+    """Count saved execution states independently of the task outcome and stage."""
+    statuses = ("completed", "timed_out", "failed", "running", "unknown")
+    total = Counter()
+    passed = Counter()
+    for attempt in attempts:
+        status = attempt["execution_status"]
+        key = status if status in statuses else "other"
+        total[key] += 1
+        if attempt["correctness"] == "passed":
+            passed[key] += 1
+
+    def describe(counts: Counter) -> str:
+        return ", ".join(f"{s} {counts[s]}" for s in (*statuses, "other") if counts[s])
+
+    summary = f"Recorded execution: {describe(total)}."
+    if passed:
+        summary += f" Among passed outcomes: {describe(passed)}."
+    return summary
+
+
+def _single_line(value: object) -> str:
+    return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in str(value))
+
+
 def _grading_summary(report: dict) -> str:
     return (
         "Attempts with a positive grading denominator: {with_positive_denominator}. "
@@ -138,6 +163,8 @@ def render_text(report: dict) -> str:
     lines.append(
         "Results: {results} | Passed: {passed} | Failed: {failed} | Tasks: {tasks}".format(**counts)
     )
+    if report.get("attempts"):
+        lines.append(_execution_summary(report["attempts"]))
     if report.get("tools"):
         tools = ", ".join(f"{name} ({n})" for name, n in report["tools"].items())
         lines.append("Tools: " + tools)
@@ -156,13 +183,13 @@ def render_text(report: dict) -> str:
         if not comparison["eligible"]:
             for reason in comparison["reasons"]:
                 # Reasons can include task IDs from saved records. Keep each on one terminal line.
-                display = "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in reason)
-                lines.append("  - " + display)
+                lines.append("  - " + _single_line(reason))
         lines.append("Cost: " + report["cost"]["interpretation"])
         for attempt in report["attempts"]:
             lines.append(
                 f"{attempt['task_id']}: {attempt['correctness']}; "
-                f"execution {attempt['execution_status']}; stage {attempt['stage']}"
+                f"execution {_single_line(attempt['execution_status'])}; "
+                f"stage {_single_line(attempt['stage'])}"
             )
             if "grading_evidence" in attempt:
                 lines[-1] += "; " + attempt["grading_evidence"]
@@ -179,6 +206,9 @@ def render_html(report: dict) -> str:
         f"<tr><th>{html.escape(key.title())}</th><td>{value}</td></tr>"
         for key, value in counts.items()
     )
+    execution = ""
+    if report.get("attempts"):
+        execution = f"<p>{html.escape(_execution_summary(report['attempts']))}</p>"
     failed = ", ".join(report.get("failed_tasks", [])) or "None"
     status = html.escape(report["status"].replace("_", " ").title())
     run_dir = html.escape(report["run_dir"])
@@ -210,8 +240,8 @@ def render_html(report: dict) -> str:
         for attempt in report["attempts"]:
             fields = (
                 ("Tool", attempt["tool"]),
-                ("Execution", attempt["execution_status"].replace("_", " ")),
-                ("Last stage", attempt["stage"]),
+                ("Execution", _single_line(attempt["execution_status"])),
+                ("Last stage", _single_line(attempt["stage"])),
                 ("Partial credit", f"{attempt['partial_credit']}/{attempt['partial_credit_max']}"),
                 ("Elapsed time", f"{attempt['elapsed_seconds']:.1f} seconds"),
                 ("Termination", attempt["termination_reason"] or "Not recorded"),
@@ -250,6 +280,6 @@ def render_html(report: dict) -> str:
         "<title>AWB evidence report</title>"
         f"<style>{style}</style><main><h1>AWB evidence report</h1>"
         f'<p class="status">{status}</p><p>Run directory: <code>{run_dir}</code></p>'
-        f"<table>{rows}</table><p>Failed tasks: {html.escape(failed)}</p>"
+        f"<table>{rows}</table>{execution}<p>Failed tasks: {html.escape(failed)}</p>"
         f"{evidence}<p>Next step: {next_step}</p></main></html>"
     )
