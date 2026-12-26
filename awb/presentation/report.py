@@ -122,7 +122,9 @@ def build_report(run_dir: Path) -> dict:
 def _grading_summary(report: dict) -> str:
     return (
         "Attempts with a positive grading denominator: {with_positive_denominator}. "
-        "Without one: {without_positive_denominator}."
+        "Without one: {without_positive_denominator}. "
+        "Coverage alone cannot establish that the tests match the task or that a fix "
+        "survives a restart."
     ).format(**report["grading_coverage"])
 
 
