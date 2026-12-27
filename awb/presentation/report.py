@@ -14,9 +14,18 @@ from awb.scoring.cohorts import assess_cohort_coverage
 EMPTY_NEXT_STEP = "Run an explicit benchmark, then render this saved evidence with awb report last."
 
 
-def build_report(run_dir: Path) -> dict:
+def _valid_amount(value: object) -> bool:
+    return type(value) in (int, float) and 0 <= value < math.inf
+
+
+def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     """Summarize a saved run directory; never inspect adapters or task sources."""
-    results = ResultRecorder(run_dir.parent).load_run(run_dir)
+    results = []
+    amounts = []
+    for result, data in ResultRecorder(run_dir.parent).iter_run_records(run_dir):
+        results.append(result)
+        if for_display and "estimated_cost_usd" in data.get("cost", {}):
+            amounts.append(result.cost.estimated_cost_usd)
     task_ids = {result.task_id for result in results}
     passed = sum(result.outcome.success for result in results)
     counts = {
@@ -85,6 +94,13 @@ def build_report(run_dir: Path) -> dict:
             }
         )
     cost_complete = all(getattr(r, "usage_status", "unknown") == "complete" for r in results)
+    recorded = sum(r.cost.estimated_cost_usd for r in results)
+    if for_display:
+        # A missing estimate defaults to zero in JSON. Check each entry before
+        # displaying the sum so a positive entry cannot mask a negative one.
+        cost_complete = cost_complete and len(amounts) == len(results)
+        if not amounts or not all(map(_valid_amount, amounts)):
+            recorded = None
     return {
         "status": "evidence_available",
         "run_dir": str(run_dir),
@@ -108,7 +124,7 @@ def build_report(run_dir: Path) -> dict:
             ),
         },
         "cost": {
-            "recorded_usd": sum(r.cost.estimated_cost_usd for r in results),
+            "recorded_usd": recorded,
             "complete": cost_complete,
             "interpretation": "Recorded estimate"
             if cost_complete
@@ -117,6 +133,26 @@ def build_report(run_dir: Path) -> dict:
         "attempts": attempts,
         "next_step": "Inspect failed tasks and traces before changing the workflow.",
     }
+
+
+def _cost_summary(report: dict) -> str:
+    cost = report.get("cost")
+    if not isinstance(cost, dict):
+        return "Unknown total. No cost data recorded."
+    amount = cost.get("recorded_usd")
+    complete = cost.get("complete") is True
+    if not _valid_amount(amount) or (not complete and amount == 0):
+        return "Unknown total. No reliable estimate recorded."
+    if 0 < amount < 0.000001:
+        value = "<0.000001"
+    elif isinstance(amount, int):
+        value = f"{amount}.00"
+    else:
+        whole, fraction = f"{amount or 0:.6f}".split(".")
+        value = whole + "." + fraction.rstrip("0").ljust(2, "0")
+    if complete:
+        return f"Recorded estimate: USD {value}"
+    return f"Unknown total. Recorded estimates only: USD {value} (incomplete records)."
 
 
 def _execution_summary(attempts: list[dict]) -> str:
@@ -215,7 +251,7 @@ def render_text(report: dict) -> str:
             for reason in comparison["reasons"]:
                 # Reasons can include task IDs from saved records. Keep each on one terminal line.
                 lines.append("  - " + _single_line(reason))
-        lines.append("Cost: " + report["cost"]["interpretation"])
+        lines.append("Cost: " + _cost_summary(report))
         for attempt in report["attempts"]:
             lines.append(
                 f"{attempt['task_id']}: {attempt['correctness']}; "
@@ -273,7 +309,7 @@ def render_html(report: dict) -> str:
                 + "".join(f"<li>{html.escape(reason.replace('_', ' '))}</li>" for reason in reasons)
                 + "</ul></details>"
             )
-        evidence += f"<p>Cost: {html.escape(report['cost']['interpretation'])}</p>"
+        evidence += f"<p>Cost: {html.escape(_cost_summary(report))}</p>"
         for attempt in report["attempts"]:
             files, paths, trace = _process_context(attempt)
             fields = (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 from awb.core.config import (
@@ -79,12 +80,14 @@ class ResultRecorder:
 
     def load_run(self, run_dir: Path) -> list[RunResult]:
         """Load all result JSONs from a single run directory."""
-        results = []
+        return [result for result, _ in self.iter_run_records(run_dir)]
+
+    def iter_run_records(self, run_dir: Path) -> Iterator[tuple[RunResult, dict]]:
+        """Pair each result with its saved fields before legacy defaults are applied."""
         for json_file in sorted(run_dir.glob("*.json")):
             with open(json_file) as f:
                 data = json.load(f)
-            results.append(_dict_to_result(data))
-        return results
+            yield _dict_to_result(data), data
 
     def has_result(self, run_id: str, task_id: str, tool: str) -> bool:
         """Return True if the result file for this run/task/tool exists."""
