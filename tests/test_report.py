@@ -344,3 +344,55 @@ def test_report_without_recorded_context(tmp_path):
     for output in (render_text(report), render_html(report)):
         assert "instruction files 0/1, edit scope 0/1, trace path 0/1" in output
         assert "none recorded" in output
+
+
+def test_report_cost_estimates_use_recorded_amounts(tmp_path):
+    from awb.cli import cli
+
+    run = tmp_path / "cost"
+    _save_result(run)
+    path = next(run.glob("*.json"))
+    data = json.loads(path.read_text())
+    runner = CliRunner()
+    for cost, expected in [
+        ({"estimated_cost_usd": 0, "usage_status": "complete"}, "Recorded estimate: USD 0.00"),
+        ({"estimated_cost_usd": 0.000017}, "Unknown total. Recorded estimates only: USD 0.000017"),
+        ({"usage_status": "complete"}, "Unknown total"),
+        ({}, "Unknown total"),
+    ]:
+        path.write_text(json.dumps({**data, "cost": cost}))
+        text = runner.invoke(cli, ["report", str(run)])
+        page = runner.invoke(cli, ["report", str(run), "--format", "html"])
+        assert text.exit_code == page.exit_code == 0
+        for output in (text.output, (run / "awb-report.html").read_text()):
+            assert expected in output
+            if "estimated_cost_usd" not in cost:
+                assert "USD" not in output
+
+
+def test_report_cost_rejects_invalid_entries_before_summing(tmp_path):
+    from awb.cli import cli
+
+    _save_result(tmp_path)
+    data = json.loads(next(tmp_path.glob("*.json")).read_text())
+    for amount in (-0.1, True, float("nan"), float("inf")):
+        data["cost"]["estimated_cost_usd"] = amount
+        (tmp_path / "other.json").write_text(json.dumps(data))
+        result = CliRunner().invoke(cli, ["report", str(tmp_path)])
+        assert result.exit_code == 0
+        assert "Unknown total" in result.output
+        assert "USD" not in result.output
+
+
+def test_report_older_cost_payload_and_tiny_estimate(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    _save_result(tmp_path)
+    report = build_report(tmp_path)
+    report["cost"] = {"interpretation": "Recorded estimate"}
+    for render in (render_text, render_html):
+        assert "Unknown total" in render(report)
+        assert "USD" not in render(report)
+    report["cost"] = {"complete": True, "recorded_usd": 1e-9}
+    assert "USD <0.000001" in render_text(report)
+    assert "USD &lt;0.000001" in render_html(report)

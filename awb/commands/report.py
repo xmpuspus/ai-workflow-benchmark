@@ -20,7 +20,7 @@ def report(run_dir: str, fmt: str, output: str | None) -> None:
     """Summarize saved evidence. This command never executes a model or adapter."""
     path = resolve_run_dir_or_exit(run_dir, fmt)
     try:
-        payload = build_report(path)
+        payload = build_report(path, for_display=fmt != "json")
     except (ValueError, OSError, KeyError, TypeError) as exc:
         if fmt == "json":
             emit_json({"status": "error", "error": str(exc)})
