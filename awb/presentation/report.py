@@ -144,6 +144,36 @@ def _single_line(value: object) -> str:
     return "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in str(value))
 
 
+def _process_context(attempt: dict) -> tuple[int, int, str]:
+    """Read metadata only. Older receipts can omit any of these fields."""
+
+    def count_paths(key: str) -> int:
+        paths = attempt.get(key)
+        if not isinstance(paths, list):
+            return 0
+        return sum(isinstance(path, str) and bool(path.strip()) for path in paths)
+
+    trace = attempt.get("trace_path")
+    trace_path = _single_line(trace) if isinstance(trace, str) and trace.strip() else ""
+    return count_paths("loaded_instruction_files"), count_paths("allowed_edit_paths"), trace_path
+
+
+def _context_summary(attempts: list[dict]) -> str:
+    total = len(attempts)
+    files = scopes = traces = 0
+    for attempt in attempts:
+        instructions, paths, trace = _process_context(attempt)
+        files += bool(instructions)
+        scopes += bool(paths)
+        traces += bool(trace)
+    return (
+        f"Attempts with recorded context: instruction files {files}/{total}, "
+        f"edit scope {scopes}/{total}, trace path {traces}/{total}. "
+        "These records do not establish instruction adherence, edit authorization "
+        "or trace validity."
+    )
+
+
 def _grading_summary(report: dict) -> str:
     return (
         "Attempts with a positive grading denominator: {with_positive_denominator}. "
@@ -165,6 +195,7 @@ def render_text(report: dict) -> str:
     )
     if report.get("attempts"):
         lines.append(_execution_summary(report["attempts"]))
+        lines.append(_context_summary(report["attempts"]))
     if report.get("tools"):
         tools = ", ".join(f"{name} ({n})" for name, n in report["tools"].items())
         lines.append("Tools: " + tools)
@@ -193,6 +224,11 @@ def render_text(report: dict) -> str:
             )
             if "grading_evidence" in attempt:
                 lines[-1] += "; " + attempt["grading_evidence"]
+            files, paths, trace = _process_context(attempt)
+            lines.append(
+                f"  Instruction files: {files or 'none recorded'} | "
+                f"Edit paths: {paths or 'none recorded'} | Trace path: {trace or 'not recorded'}"
+            )
             if attempt["correctness"] != "passed":
                 lines.append("Preview recovery: " + attempt["recovery_command"])
     lines.append("Next step: " + report["next_step"])
@@ -209,6 +245,7 @@ def render_html(report: dict) -> str:
     execution = ""
     if report.get("attempts"):
         execution = f"<p>{html.escape(_execution_summary(report['attempts']))}</p>"
+        execution += f"<p>{html.escape(_context_summary(report['attempts']))}</p>"
     failed = ", ".join(report.get("failed_tasks", [])) or "None"
     status = html.escape(report["status"].replace("_", " ").title())
     run_dir = html.escape(report["run_dir"])
@@ -238,6 +275,7 @@ def render_html(report: dict) -> str:
             )
         evidence += f"<p>Cost: {html.escape(report['cost']['interpretation'])}</p>"
         for attempt in report["attempts"]:
+            files, paths, trace = _process_context(attempt)
             fields = (
                 ("Tool", attempt["tool"]),
                 ("Execution", _single_line(attempt["execution_status"])),
@@ -246,7 +284,9 @@ def render_html(report: dict) -> str:
                 ("Elapsed time", f"{attempt['elapsed_seconds']:.1f} seconds"),
                 ("Termination", attempt["termination_reason"] or "Not recorded"),
                 ("Error", attempt["error"] or "None recorded"),
-                ("Trace", attempt["trace_path"] or "Not recorded"),
+                ("Instruction files", files or "none recorded"),
+                ("Edit paths", paths or "none recorded"),
+                ("Trace path", trace or "not recorded"),
             )
             label = attempt["correctness"]
             if "grading_evidence" in attempt:

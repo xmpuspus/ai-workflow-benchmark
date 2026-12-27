@@ -295,3 +295,52 @@ def test_report_displays_unrecognized_execution_status_safely(tmp_path):
     assert r"<custom>\nstate\x1b" in text
     assert r"&lt;custom&gt;\nstate\x1b" in html
     assert report["attempts"][0]["execution_status"] == raw
+
+
+def test_report_counts_attempts_with_recorded_context(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    run_dir = tmp_path / "saved"
+    _save_result(run_dir)
+    path = next(run_dir.glob("*.json"))
+    data = json.loads(path.read_text())
+    data.update(
+        loaded_instruction_files=["one.md", "two.md"],
+        allowed_edit_paths=["src", "tests"],
+        trace_path="<sample>&\nrun.jsonl",
+    )
+    path.write_text(json.dumps(data))
+    data["task_id"] = "BF-002"
+    del data["loaded_instruction_files"]
+    data["allowed_edit_paths"] = []
+    del data["trace_path"]
+    (run_dir / "legacy.json").write_text(json.dumps(data))
+
+    report = build_report(run_dir)
+    original = json.dumps(report)
+    text = render_text(report)
+    html = render_html(report)
+    assert json.dumps(report) == original
+    for output in (text, html):
+        assert "instruction files 1/2, edit scope 1/2, trace path 1/2" in output
+        assert "none recorded" in output
+        assert "do not establish instruction adherence" in output
+    assert "Instruction files: 2 | Edit paths: 2" in text
+    assert r"<sample>&\nrun.jsonl" in text
+    assert r"&lt;sample&gt;&amp;\nrun.jsonl" in html
+    assert "<sample>" not in html
+
+
+def test_report_without_recorded_context(tmp_path):
+    from awb.presentation.report import build_report, render_html, render_text
+
+    assert "Attempts with recorded context" not in render_text(build_report(tmp_path))
+    assert "Attempts with recorded context" not in render_html(build_report(tmp_path))
+    run_dir = tmp_path / "saved"
+    _save_result(run_dir)
+    report = build_report(run_dir)
+    for key in ("loaded_instruction_files", "allowed_edit_paths", "trace_path"):
+        del report["attempts"][0][key]
+    for output in (render_text(report), render_html(report)):
+        assert "instruction files 0/1, edit scope 0/1, trace path 0/1" in output
+        assert "none recorded" in output
