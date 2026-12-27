@@ -22,10 +22,14 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     """Summarize a saved run directory; never inspect adapters or task sources."""
     results = []
     amounts = []
+    elapsed = []
     for result, data in ResultRecorder(run_dir.parent).iter_run_records(run_dir):
         results.append(result)
-        if for_display and "estimated_cost_usd" in data.get("cost", {}):
-            amounts.append(result.cost.estimated_cost_usd)
+        if for_display:
+            # The legacy loader defaults an omitted duration to zero.
+            elapsed.append(data.get("metrics", {}).get("wall_clock_seconds"))
+            if "estimated_cost_usd" in data.get("cost", {}):
+                amounts.append(result.cost.estimated_cost_usd)
     task_ids = {result.task_id for result in results}
     passed = sum(result.outcome.success for result in results)
     counts = {
@@ -60,7 +64,7 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     cohort = assess_cohort_coverage(results)
     attempts = []
     positive = 0
-    for r in results:
+    for index, r in enumerate(results):
         error = r.outcome.error
         maximum = r.outcome.partial_credit_max
         has_max = type(maximum) in (int, float) and 0 < maximum < math.inf
@@ -81,7 +85,7 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
                 ),
                 "partial_credit": r.outcome.partial_credit_score,
                 "partial_credit_max": r.outcome.partial_credit_max,
-                "elapsed_seconds": r.metrics.wall_clock_seconds,
+                "elapsed_seconds": elapsed[index] if for_display else r.metrics.wall_clock_seconds,
                 "loaded_instruction_files": getattr(r, "loaded_instruction_files", []),
                 "allowed_edit_paths": getattr(r, "allowed_edit_paths", []),
                 "trace_path": r.trace_path or None,
@@ -153,6 +157,20 @@ def _cost_summary(report: dict) -> str:
     if complete:
         return f"Recorded estimate: USD {value}"
     return f"Unknown total. Recorded estimates only: USD {value} (incomplete records)."
+
+
+def _duration(seconds: object) -> str:
+    if not _valid_amount(seconds):
+        return "missing or invalid"
+    return "1 second" if seconds == 1 else f"{seconds or 0} seconds"
+
+
+def _elapsed_summary(attempts: list[dict]) -> str:
+    values = [a["elapsed_seconds"] for a in attempts if _valid_amount(a.get("elapsed_seconds"))]
+    summary = f"Elapsed time recorded for {len(values)}/{len(attempts)} attempts"
+    if values:
+        summary += f". Longest recorded attempt: {_duration(max(values))}"
+    return summary
 
 
 def _execution_summary(attempts: list[dict]) -> str:
@@ -231,6 +249,7 @@ def render_text(report: dict) -> str:
     )
     if report.get("attempts"):
         lines.append(_execution_summary(report["attempts"]))
+        lines.append(_elapsed_summary(report["attempts"]))
         lines.append(_context_summary(report["attempts"]))
     if report.get("tools"):
         tools = ", ".join(f"{name} ({n})" for name, n in report["tools"].items())
@@ -261,6 +280,7 @@ def render_text(report: dict) -> str:
             if "grading_evidence" in attempt:
                 lines[-1] += "; " + attempt["grading_evidence"]
             files, paths, trace = _process_context(attempt)
+            lines.append(f"  Elapsed time: {_duration(attempt.get('elapsed_seconds'))}")
             lines.append(
                 f"  Instruction files: {files or 'none recorded'} | "
                 f"Edit paths: {paths or 'none recorded'} | Trace path: {trace or 'not recorded'}"
@@ -281,6 +301,7 @@ def render_html(report: dict) -> str:
     execution = ""
     if report.get("attempts"):
         execution = f"<p>{html.escape(_execution_summary(report['attempts']))}</p>"
+        execution += f"<p>{html.escape(_elapsed_summary(report['attempts']))}</p>"
         execution += f"<p>{html.escape(_context_summary(report['attempts']))}</p>"
     failed = ", ".join(report.get("failed_tasks", [])) or "None"
     status = html.escape(report["status"].replace("_", " ").title())
@@ -317,7 +338,7 @@ def render_html(report: dict) -> str:
                 ("Execution", _single_line(attempt["execution_status"])),
                 ("Last stage", _single_line(attempt["stage"])),
                 ("Partial credit", f"{attempt['partial_credit']}/{attempt['partial_credit_max']}"),
-                ("Elapsed time", f"{attempt['elapsed_seconds']:.1f} seconds"),
+                ("Elapsed time", _duration(attempt.get("elapsed_seconds"))),
                 ("Termination", attempt["termination_reason"] or "Not recorded"),
                 ("Error", attempt["error"] or "None recorded"),
                 ("Instruction files", files or "none recorded"),

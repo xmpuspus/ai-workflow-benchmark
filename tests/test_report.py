@@ -396,3 +396,47 @@ def test_report_older_cost_payload_and_tiny_estimate(tmp_path):
     report["cost"] = {"complete": True, "recorded_usd": 1e-9}
     assert "USD <0.000001" in render_text(report)
     assert "USD &lt;0.000001" in render_html(report)
+
+
+def test_report_elapsed_coverage_uses_saved_values(tmp_path):
+    from awb.cli import cli
+
+    _save_result(tmp_path)
+    path = next(tmp_path.glob("*.json"))
+    data = json.loads(path.read_text())
+    del data["metrics"]
+    path.write_text(json.dumps(data))
+    data["outcome"]["success"] = False
+    values = [0, 1e-10, 7.5, 3, None, "<text>", -1, True, float("nan"), float("inf")]
+    for i, value in enumerate(values):
+        data["task_id"] = f"attempt-{i}"
+        data["metrics"] = {"wall_clock_seconds": value}
+        (tmp_path / f"{i}.json").write_text(json.dumps(data))
+
+    runner = CliRunner()
+    text = runner.invoke(cli, ["report", str(tmp_path)])
+    page = runner.invoke(cli, ["report", str(tmp_path), "--format", "html"])
+    assert text.exit_code == page.exit_code == 0
+    for output in (text.output, (tmp_path / "awb-report.html").read_text()):
+        assert "Elapsed time recorded for 4/11 attempts" in output
+        assert "Longest recorded attempt: 7.5 seconds" in output
+        assert output.count("missing or invalid") == 7
+        assert "1e-10 seconds" in output
+        assert " 0 seconds" in output or ">0 seconds" in output
+        assert "<text>" not in output
+
+
+def test_report_absent_timing_keeps_json_default(tmp_path):
+    from awb.cli import cli
+
+    _save_result(tmp_path)
+    path = next(tmp_path.glob("*.json"))
+    data = json.loads(path.read_text())
+    del data["metrics"]["wall_clock_seconds"]
+    path.write_text(json.dumps(data))
+    runner = CliRunner()
+    result = runner.invoke(cli, ["report", str(tmp_path), "--format", "json"])
+    assert json.loads(result.output)["attempts"][0]["elapsed_seconds"] == 0
+    text = runner.invoke(cli, ["report", str(tmp_path)])
+    assert "Elapsed time recorded for 0/1 attempts" in text.output
+    assert "Longest recorded attempt" not in text.output
