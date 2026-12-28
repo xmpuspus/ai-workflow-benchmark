@@ -440,3 +440,33 @@ def test_report_absent_timing_keeps_json_default(tmp_path):
     text = runner.invoke(cli, ["report", str(tmp_path)])
     assert "Elapsed time recorded for 0/1 attempts" in text.output
     assert "Longest recorded attempt" not in text.output
+
+
+def test_report_distinguishes_quality_statuses(tmp_path):
+    from awb.cli import cli
+
+    _save_result(tmp_path)
+    path = next(tmp_path.glob("*.json"))
+    data = json.loads(path.read_text())
+    for i, status in enumerate(["measured_clean", "measured_findings", "failed", "<other>"]):
+        data["task_id"] = f"task-{i}"
+        data["quality"] = {"security_status": status, "lint_status": "measured_findings"}
+        (path if i == 0 else tmp_path / f"{i}.json").write_text(json.dumps(data))
+
+    runner = CliRunner()
+    text = runner.invoke(cli, ["report", str(tmp_path)])
+    page = runner.invoke(cli, ["report", str(tmp_path), "--format", "html"])
+    assert text.exit_code == page.exit_code == 0
+    for output in (text.output, (tmp_path / "awb-report.html").read_text()):
+        assert "clean 1, with findings 1, missing 0, check failed 1, other 1" in output
+        assert "clean 0, with findings 4, missing 0, check failed 0, other 0" in output
+        assert "clean 0, with findings 0, missing 4, check failed 0, other 0" in output
+        assert "<other>" not in output
+
+    result = runner.invoke(cli, ["report", str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    assert json.loads(result.output)["coverage"]["security"] == {
+        "measured": 2,
+        "total": 4,
+        "statuses": {"measured_clean": 1, "measured_findings": 1, "failed": 1, "<other>": 1},
+    }

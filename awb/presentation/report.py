@@ -173,6 +173,21 @@ def _elapsed_summary(attempts: list[dict]) -> str:
     return summary
 
 
+def _quality_statuses(coverage: dict) -> str:
+    statuses = coverage.get("statuses")
+    if not statuses:
+        return "Status breakdown unavailable"
+    clean = statuses.get("measured_clean", 0)
+    findings = statuses.get("measured_findings", 0)
+    missing = statuses.get("missing", 0)
+    failed = statuses.get("failed", 0)
+    other = coverage["total"] - clean - findings - missing - failed
+    return (
+        f"Recorded statuses: clean {clean}, with findings {findings}, "
+        f"missing {missing}, check failed {failed}, other {other}"
+    )
+
+
 def _execution_summary(attempts: list[dict]) -> str:
     """Count saved execution states independently of the task outcome and stage."""
     statuses = ("completed", "timed_out", "failed", "running", "unknown")
@@ -262,7 +277,7 @@ def render_text(report: dict) -> str:
         for name, coverage in report["coverage"].items():
             lines.append(
                 f"{name.title()} measured: {coverage['measured']}/{coverage['total']}; "
-                "remaining evidence is unknown or failed"
+                f"{_quality_statuses(coverage)}"
             )
         comparison = report["comparison"]
         lines.append("Comparison: " + comparison["reason"])
@@ -317,7 +332,7 @@ def render_html(report: dict) -> str:
             + "".join(
                 f"<li>{html.escape(name.title())}: "
                 f"{values['measured']}/{values['total']} measured. "
-                "Remaining evidence is unknown or failed.</li>"
+                f"{html.escape(_quality_statuses(values))}</li>"
                 for name, values in report["coverage"].items()
             )
             + "</ul>"
