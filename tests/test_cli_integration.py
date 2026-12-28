@@ -67,3 +67,49 @@ def test_migrate_results_adds_version():
             data = json.load(f)
         assert data["version"] == "1.0"
         assert "_v05x_original" in data
+
+
+def test_compare_missing_tasks(tmp_path):
+    """Only a recorded unsuccessful attempt should display FAIL."""
+    from click.testing import CliRunner
+
+    from awb.cli import cli
+
+    for tool, tasks in [("left", {"A": 100, "B": 0}), ("right", {"B": 100, "C": 0})]:
+        directory = tmp_path / tool
+        directory.mkdir()
+        for task, score in tasks.items():
+            receipt = {
+                "task_id": task,
+                "tool": tool,
+                "run_id": tool,
+                "timestamp": "2026-01-01T00:00:00Z",
+                "outcome": {
+                    "success": score == 100,
+                    "partial_credit_score": score,
+                    "partial_credit_max": 100,
+                },
+            }
+            (directory / f"{task}.json").write_text(json.dumps(receipt))
+
+    args = ["compare", str(tmp_path / "left"), str(tmp_path / "right")]
+    runner = CliRunner()
+    text = runner.invoke(cli, args)
+    assert text.exit_code == 0, text.output
+    assert "Task IDs in both runs: 1/3" in text.output
+    assert text.output.count("MISSING") == text.output.count("FAIL") == 2
+    assert "Mean score Δ: +100.0" in text.output
+    assert "(n=1)" in text.output
+
+    result = runner.invoke(cli, [*args, "--format", "json"])
+    assert result.exit_code == 0, result.output
+    rows = json.loads(result.output)["rows"]
+    assert [(r["score_a"], r["score_b"]) for r in rows] == [(100, None), (0, 100), (None, 0)]
+    assert [r["score_delta"] for r in rows] == [None, 100, None]
+
+    (tmp_path / "left" / "B.json").unlink()
+    disjoint = runner.invoke(cli, args)
+    assert disjoint.exit_code == 0
+    assert "Task IDs in both runs: 0/3" in disjoint.output
+    assert disjoint.output.count("MISSING") == 3
+    assert "Mean score" not in disjoint.output
