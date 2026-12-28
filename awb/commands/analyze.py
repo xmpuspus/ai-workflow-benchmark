@@ -25,6 +25,12 @@ from awb.commands._shared import (
 )
 
 
+def _comparison_status(score: float | None, passed: bool) -> str:
+    if score is None:
+        return f"[{MUTED}]MISSING[/{MUTED}]"
+    return f"[{OK}]PASS[/{OK}]" if passed else f"[{BAD}]FAIL[/{BAD}]"
+
+
 @click.command()
 @click.argument("run_dir_1", type=click.Path(exists=True))
 @click.argument("run_dir_2", type=click.Path(exists=True))
@@ -101,8 +107,8 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     table.add_column("Time Δ", justify="right")
     table.add_column("Cost Δ", justify="right")
     for row in rows:
-        s1 = f"[{OK}]PASS[/{OK}]" if row["pass_a"] else f"[{BAD}]FAIL[/{BAD}]"
-        s2 = f"[{OK}]PASS[/{OK}]" if row["pass_b"] else f"[{BAD}]FAIL[/{BAD}]"
+        s1 = _comparison_status(row["score_a"], row["pass_a"])
+        s2 = _comparison_status(row["score_b"], row["pass_b"])
         delta = row["score_delta"]
         delta_str = (
             "-"
@@ -119,6 +125,9 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         cost_delta = "-" if cost_a is None or cost_b is None else f"${cost_b - cost_a:+.2f}"
         table.add_row(row["task_id"], s1, s2, delta_str, time_delta, cost_delta)
     console.print(table)
+    shared = len(map_1.keys() & map_2.keys())
+    if shared < len(all_tasks):
+        console.print(f"Task IDs in both runs: {shared}/{len(all_tasks)}.")
     if score_diffs:
         mean_delta = sum(score_diffs) / len(score_diffs)
         wins = sum(1 for d in score_diffs if d > 0)
