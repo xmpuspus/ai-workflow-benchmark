@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import sys
 from pathlib import Path
 
@@ -23,6 +24,10 @@ from awb.commands._shared import (
     resolve_run_dir_or_exit,
     score_style,
 )
+
+
+def _measurement(value: object) -> float | None:
+    return value if type(value) in (int, float) and 0 <= value < math.inf else None
 
 
 def _comparison_status(score: float | None, passed: bool) -> str:
@@ -46,8 +51,23 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     from awb.core.results import ResultRecorder
 
     recorder = ResultRecorder()
-    results_1 = recorder.load_run(Path(run_dir_1))
-    results_2 = recorder.load_run(Path(run_dir_2))
+
+    def load_side(directory: str):
+        results = []
+        measurements = {}
+        for result, raw in recorder.iter_run_records(Path(directory)):
+            results.append(result)
+            # Read before legacy defaults turn omitted measurements into zero.
+            seconds = _measurement(raw.get("metrics", {}).get("wall_clock_seconds"))
+            cost = _measurement(raw.get("cost", {}).get("estimated_cost_usd"))
+            # Keep positive partial estimates in JSON, but never compare incomplete totals.
+            if result.usage_status != "complete" and (cost == 0 or fmt == "text"):
+                cost = None
+            measurements[result.task_id] = seconds, cost
+        return results, measurements
+
+    results_1, measurements_1 = load_side(run_dir_1)
+    results_2, measurements_2 = load_side(run_dir_2)
 
     if not results_1 or not results_2:
         console.print(f"[{BAD}]One or both run directories are empty[/{BAD}]")
@@ -90,6 +110,8 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         delta = (sc2 - sc1) if (sc1 is not None and sc2 is not None) else None
         if delta is not None:
             score_diffs.append(delta)
+        time_a, cost_a = measurements_1.get(tid, (None, None))
+        time_b, cost_b = measurements_2.get(tid, (None, None))
         rows.append(
             {
                 "task_id": tid,
@@ -100,10 +122,10 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
                 "score_a": sc1,
                 "score_b": sc2,
                 "score_delta": delta,
-                "time_a": r1.metrics.wall_clock_seconds if r1 else None,
-                "time_b": r2.metrics.wall_clock_seconds if r2 else None,
-                "cost_a": r1.cost.estimated_cost_usd if r1 else None,
-                "cost_b": r2.cost.estimated_cost_usd if r2 else None,
+                "time_a": time_a,
+                "time_b": time_b,
+                "cost_a": cost_a,
+                "cost_b": cost_b,
             }
         )
 
