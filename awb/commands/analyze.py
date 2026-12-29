@@ -42,7 +42,7 @@ def _comparison_status(score: float | None, passed: bool) -> str:
     help="Output format. 'json' emits the comparison as a JSON document on stdout.",
 )
 def compare(run_dir_1: str, run_dir_2: str, fmt: str):
-    """Compare two benchmark runs side-by-side."""
+    """Compare two runs, each with one tool and at most one result per task."""
     from awb.core.results import ResultRecorder
 
     recorder = ResultRecorder()
@@ -52,6 +52,18 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     if not results_1 or not results_2:
         console.print(f"[{BAD}]One or both run directories are empty[/{BAD}]")
         sys.exit(1)
+
+    for argument, results in (("RUN_DIR_1", results_1), ("RUN_DIR_2", results_2)):
+        if any(r.tool != results[0].tool for r in results):
+            raise click.BadParameter(
+                "multiple tools found. Use a separate run directory for each tool.",
+                param_hint=argument,
+            )
+        if len({r.task_id for r in results}) != len(results):
+            raise click.BadParameter(
+                "duplicate task ID. Use one result per task or awb stability for repeats.",
+                param_hint=argument,
+            )
 
     tool_1 = results_1[0].tool
     tool_2 = results_2[0].tool
