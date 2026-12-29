@@ -147,3 +147,48 @@ def test_compare_rejects_ambiguous_runs(tmp_path):
                 assert result.stdout == ""
                 assert f"RUN_DIR_{side}" in result.stderr
                 assert reason in result.stderr
+
+
+def test_compare_recorded_measurements(tmp_path):
+    from click.testing import CliRunner
+
+    from awb.cli import cli
+
+    left, right = tmp_path / "left", tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+    receipt = {
+        "task_id": "A",
+        "tool": "test",
+        "run_id": "run",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "outcome": {"success": True, "partial_credit_score": 100, "partial_credit_max": 100},
+    }
+    known = {
+        **receipt,
+        "metrics": {"wall_clock_seconds": 10},
+        "cost": {"estimated_cost_usd": 3, "usage_status": "complete"},
+    }
+    (right / "a.json").write_text(json.dumps(known))
+    runner = CliRunner()
+    for extra, seconds, cost in [
+        ({}, None, None),
+        ({"metrics": {"wall_clock_seconds": 0}}, 0, None),
+        ({"cost": {"estimated_cost_usd": 0, "usage_status": "complete"}}, None, 0),
+        ({"cost": {"estimated_cost_usd": 0}}, None, None),
+        ({"cost": {"estimated_cost_usd": 1, "usage_status": "partial"}}, None, 1),
+        ({"metrics": {"wall_clock_seconds": True}, "cost": {"estimated_cost_usd": -1}}, None, None),
+    ]:
+        (left / "a.json").write_text(json.dumps({**receipt, **extra}))
+        for side, first, second in [("a", left, right), ("b", right, left)]:
+            args = ["compare", str(first), str(second)]
+            result = runner.invoke(cli, [*args, "--format", "json"])
+            assert result.exit_code == 0, result.output
+            row = json.loads(result.output)["rows"][0]
+            assert row[f"time_{side}"] == seconds
+            assert row[f"cost_{side}"] == cost
+            assert row["score_delta"] == 0
+            text = runner.invoke(cli, args)
+            assert text.exit_code == 0, text.output
+            assert ("10s" in text.output) == (seconds == 0)
+            assert ("$" in text.output) == (cost == 0)
