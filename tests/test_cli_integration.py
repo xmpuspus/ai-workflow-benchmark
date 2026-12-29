@@ -113,3 +113,37 @@ def test_compare_missing_tasks(tmp_path):
     assert "Task IDs in both runs: 0/3" in disjoint.output
     assert disjoint.output.count("MISSING") == 3
     assert "Mean score" not in disjoint.output
+
+
+def test_compare_rejects_ambiguous_runs(tmp_path):
+    from click.testing import CliRunner
+
+    from awb.cli import cli
+
+    receipt = {
+        "task_id": "A",
+        "tool": "first",
+        "run_id": "run",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "outcome": {"success": True, "partial_credit_score": 100, "partial_credit_max": 100},
+    }
+    valid = tmp_path / "valid"
+    ambiguous = tmp_path / "ambiguous"
+    for directory in (valid, ambiguous):
+        directory.mkdir()
+        (directory / "one.json").write_text(json.dumps(receipt))
+
+    runner = CliRunner()
+    for extra, reason in [
+        (receipt, "duplicate task ID"),
+        ({**receipt, "tool": "second", "task_id": "B"}, "multiple tools"),
+    ]:
+        (ambiguous / "two.json").write_text(json.dumps(extra))
+        for side, pair in enumerate(((ambiguous, valid), (valid, ambiguous)), start=1):
+            for fmt in ("text", "json"):
+                args = ["compare", str(pair[0]), str(pair[1]), "--format", fmt]
+                result = runner.invoke(cli, args)
+                assert result.exit_code == 2, result.output
+                assert result.stdout == ""
+                assert f"RUN_DIR_{side}" in result.stderr
+                assert reason in result.stderr
