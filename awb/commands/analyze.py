@@ -30,6 +30,13 @@ def _measurement(value: object) -> float | None:
     return value if type(value) in (int, float) and 0 <= value < math.inf else None
 
 
+def _provenance_status(left: object, right: object) -> str:
+    for value in (left, right):
+        if not isinstance(value, str) or value.strip().lower() in ("", "unknown"):
+            return "unknown"
+    return "match" if left == right else "mismatch"
+
+
 def _comparison_status(score: float | None, passed: bool) -> str:
     if score is None:
         return f"[{MUTED}]MISSING[/{MUTED}]"
@@ -94,6 +101,8 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
 
     rows: list[dict] = []
     score_diffs: list[float] = []
+    exclusions = []
+    unverified = []
     for tid in all_tasks:
         r1 = map_1.get(tid)
         r2 = map_2.get(tid)
@@ -107,9 +116,23 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             if r2
             else None
         )
-        delta = (sc2 - sc1) if (sc1 is not None and sc2 is not None) else None
-        if delta is not None:
-            score_diffs.append(delta)
+        provenance = None
+        delta = None
+        if r1 and r2:
+            provenance = {
+                field: _provenance_status(getattr(r1, field), getattr(r2, field))
+                for field in ("task_definition_hash", "evaluator_version")
+            }
+            conflicts = [field for field, status in provenance.items() if status == "mismatch"]
+            if conflicts:
+                exclusions.append(
+                    f"Excluded {tid!r}: {', '.join(conflicts)} mismatch (scores {sc1} vs {sc2})"
+                )
+            else:
+                if "unknown" in provenance.values():
+                    unverified.append(tid)
+                delta = sc2 - sc1
+                score_diffs.append(delta)
         time_a, cost_a = measurements_1.get(tid, (None, None))
         time_b, cost_b = measurements_2.get(tid, (None, None))
         rows.append(
@@ -122,6 +145,7 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
                 "score_a": sc1,
                 "score_b": sc2,
                 "score_delta": delta,
+                "provenance": provenance,
                 "time_a": time_a,
                 "time_b": time_b,
                 "cost_a": cost_a,
@@ -144,10 +168,11 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         s1 = _comparison_status(row["score_a"], row["pass_a"])
         s2 = _comparison_status(row["score_b"], row["pass_b"])
         delta = row["score_delta"]
+        if delta is None:
+            table.add_row(row["task_id"], s1, s2, "-", "-", "-")
+            continue
         delta_str = (
-            "-"
-            if delta is None
-            else f"[{OK}]+{delta:.0f}[/{OK}]"
+            f"[{OK}]+{delta:.0f}[/{OK}]"
             if delta > 0
             else f"[{BAD}]{delta:.0f}[/{BAD}]"
             if delta < 0
@@ -162,6 +187,17 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     shared = len(map_1.keys() & map_2.keys())
     if shared < len(all_tasks):
         console.print(f"Task IDs in both runs: {shared}/{len(all_tasks)}.")
+    for reason in exclusions:
+        click.echo(reason)
+    if 0 < len(unverified) < len(score_diffs):
+        click.echo("Unverified task IDs: " + ", ".join(map(repr, unverified)))
+    if shared:
+        click.echo(
+            f"Task hash and evaluator version across {shared} shared IDs: "
+            f"matched {len(score_diffs) - len(unverified)}, "
+            f"unverified {len(unverified)} (included), "
+            f"excluded {len(exclusions)}."
+        )
     if score_diffs:
         mean_delta = sum(score_diffs) / len(score_diffs)
         wins = sum(1 for d in score_diffs if d > 0)

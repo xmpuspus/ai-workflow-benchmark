@@ -192,3 +192,63 @@ def test_compare_recorded_measurements(tmp_path):
             assert text.exit_code == 0, text.output
             assert ("10s" in text.output) == (seconds == 0)
             assert ("$" in text.output) == (cost == 0)
+
+
+def test_compare_pair_provenance(tmp_path):
+    from click.testing import CliRunner
+
+    from awb.cli import cli
+
+    left, right = tmp_path / "left", tmp_path / "right"
+    for directory, score in [(left, 30), (right, 90)]:
+        directory.mkdir()
+        for task, value in [("BF-002", 60), ("BF-001", score)]:
+            receipt = {
+                "task_id": task,
+                "tool": directory.name,
+                "model": directory.name,
+                "run_id": directory.name,
+                "timestamp": "2026-01-01T00:00:00Z",
+                "task_definition_hash": "a" * 64,
+                "evaluator_version": "v1",
+                "outcome": {
+                    "success": value == 90,
+                    "partial_credit_score": value,
+                    "partial_credit_max": 100,
+                },
+                "metrics": {"wall_clock_seconds": value},
+                "cost": {"estimated_cost_usd": value, "usage_status": "complete"},
+            }
+            (directory / f"{task}.json").write_text(json.dumps(receipt))
+
+    runner = CliRunner()
+    args = ["compare", str(left), str(right)]
+    receipt = json.loads((right / "BF-001.json").read_text())
+    for fingerprint, version, task_status, evaluator_status in [
+        ("b" * 64, "v1", "mismatch", "match"),
+        ("a" * 64, "v2", "match", "mismatch"),
+        ("b" * 64, "v2", "mismatch", "mismatch"),
+        (" ", "v2", "unknown", "mismatch"),
+        (" ", "unknown", "unknown", "unknown"),
+    ]:
+        receipt.update(task_definition_hash=fingerprint, evaluator_version=version)
+        (right / "BF-001.json").write_text(json.dumps(receipt))
+        result = runner.invoke(cli, [*args, "--format", "json"])
+        assert result.exit_code == 0, result.output
+        first, second = json.loads(result.output)["rows"]
+        assert first["provenance"] == {
+            "task_definition_hash": task_status,
+            "evaluator_version": evaluator_status,
+        }
+        assert first["score_a"] == first["time_a"] == first["cost_a"] == 30
+        assert first["score_b"] == first["time_b"] == first["cost_b"] == 90
+        assert second["score_delta"] == 0
+        text = runner.invoke(cli, args)
+        assert text.exit_code == 0, text.output
+        if "mismatch" in (task_status, evaluator_status):
+            assert first["score_delta"] is None
+            assert "Mean score Δ: 0.0" in text.output and "ties 1  (n=1)" in text.output
+            assert "+60s" not in text.output and "$+60.00" not in text.output
+        else:
+            assert first["score_delta"] == 60
+            assert "unverified 1" in text.output and "Mean score Δ: +30.0" in text.output
