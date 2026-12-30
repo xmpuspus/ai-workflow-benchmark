@@ -24,6 +24,8 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     amounts = []
     elapsed = []
     for result, data in ResultRecorder(run_dir.parent).iter_run_records(run_dir):
+        if not isinstance(result.outcome.success, bool):
+            raise ValueError(f"Task {result.task_id!r}: outcome.success must be true or false")
         results.append(result)
         if for_display:
             # The legacy loader defaults an omitted duration to zero.
@@ -46,8 +48,6 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
             "next_step": EMPTY_NEXT_STEP,
         }
 
-    # Legacy counts sum success flags. Only booleans support a pass/fail breakdown.
-    boolean_outcomes = all(isinstance(r.outcome.success, bool) for r in results)
     tools = Counter(result.tool for result in results)
     failed = sorted({result.task_id for result in results if not result.outcome.success})
     measured = {"measured_clean", "measured_findings"}
@@ -106,12 +106,10 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
         )
     credit_coverage = {
         "in_range": sum(in_range.values()),
-        "passed_in_range": in_range["passed"] if boolean_outcomes else None,
-        "failed_in_range": in_range["failed"] if boolean_outcomes else None,
+        "passed_in_range": in_range["passed"],
+        "failed_in_range": in_range["failed"],
         "total": len(results),
     }
-    if not boolean_outcomes:
-        credit_coverage["breakdown_unavailable_reason"] = "non_boolean_success"
 
     cost_complete = all(getattr(r, "usage_status", "unknown") == "complete" for r in results)
     recorded = sum(r.cost.estimated_cost_usd for r in results)

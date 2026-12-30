@@ -523,7 +523,7 @@ def test_report_partial_credit_coverage_by_outcome(tmp_path):
         assert "Among failures: 1 of 7." in output
 
 
-def test_partial_credit_breakdown_requires_boolean_success(tmp_path):
+def test_report_requires_boolean_success(tmp_path):
     from awb.cli import cli
 
     _save_result(tmp_path)
@@ -533,28 +533,34 @@ def test_partial_credit_breakdown_requires_boolean_success(tmp_path):
     (tmp_path / "second.json").write_text(json.dumps(receipt))
     runner = CliRunner()
     args = ["report", str(tmp_path)]
-    for flag in (2, 1, 0, 0.5, True):
+    output = tmp_path / "awb-report.html"
+    output.write_text("previous report")
+    for flag in (2, 1, 0, -1, 0.5, float("nan"), float("inf"), None, "false", [], {}):
         receipt["outcome"]["success"] = flag
         first.write_text(json.dumps(receipt))
         result = runner.invoke(cli, [*args, "--format", "json"])
-        text = runner.invoke(cli, args)
-        page = runner.invoke(cli, [*args, "--format", "html"])
-        assert result.exit_code == text.exit_code == page.exit_code == 0
-        payload = json.loads(result.output)
-        assert payload["counts"]["passed"] == flag
-        assert payload["counts"]["failed"] == 2 - flag
-        credit = payload["partial_credit_coverage"]
-        assert credit["in_range"] == credit["total"] == 2
-        if flag is True:
-            assert credit["passed_in_range"] == credit["failed_in_range"] == 1
-        else:
-            assert credit["passed_in_range"] is None
-            assert credit["failed_in_range"] is None
-            assert credit["breakdown_unavailable_reason"] == "non_boolean_success"
-        for output in (text.output, (tmp_path / "awb-report.html").read_text()):
-            if flag is True:
-                assert "Among passes: 1 of 1. Among failures: 1 of 1." in output
-            else:
-                assert "Pass/fail breakdown unavailable" in output
-                assert "Among passes:" not in output
-                assert "Among failures:" not in output
+        assert result.exit_code == 2
+        assert json.loads(result.output) == {
+            "status": "error",
+            "error": "Task 'BF-001': outcome.success must be true or false",
+        }
+        for fmt in ("text", "html"):
+            error = runner.invoke(cli, [*args, "--format", fmt])
+            assert error.exit_code == 2
+            assert error.stdout == ""
+            assert "outcome.success must be true or false" in error.stderr
+        assert output.read_text() == "previous report"
+
+    receipt["outcome"]["success"] = True
+    first.write_text(json.dumps(receipt))
+    result = runner.invoke(cli, [*args, "--format", "json"])
+    text = runner.invoke(cli, args)
+    page = runner.invoke(cli, [*args, "--format", "html"])
+    assert result.exit_code == text.exit_code == page.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["counts"]["passed"] == payload["counts"]["failed"] == 1
+    credit = payload["partial_credit_coverage"]
+    assert credit["in_range"] == credit["total"] == 2
+    assert credit["passed_in_range"] == credit["failed_in_range"] == 1
+    for rendered in (text.output, output.read_text()):
+        assert "Among passes: 1 of 1. Among failures: 1 of 1." in rendered
