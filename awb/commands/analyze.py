@@ -67,9 +67,6 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             # Read before legacy defaults turn omitted measurements into zero.
             seconds = _measurement(raw.get("metrics", {}).get("wall_clock_seconds"))
             cost = _measurement(raw.get("cost", {}).get("estimated_cost_usd"))
-            # Keep positive partial estimates in JSON, but never compare incomplete totals.
-            if result.usage_status != "complete" and (cost == 0 or fmt == "text"):
-                cost = None
             measurements[result.task_id] = seconds, cost
         return results, measurements
 
@@ -101,6 +98,7 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
 
     rows: list[dict] = []
     score_diffs: list[float] = []
+    missing_time = missing_cost = incomplete_usage = 0
     exclusions = []
     unverified = []
     for tid in all_tasks:
@@ -116,6 +114,10 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             if r2
             else None
         )
+        time_a, cost_a = measurements_1.get(tid, (None, None))
+        time_b, cost_b = measurements_2.get(tid, (None, None))
+        complete_a = r1 is not None and r1.usage_status == "complete"
+        complete_b = r2 is not None and r2.usage_status == "complete"
         provenance = None
         delta = None
         if r1 and r2:
@@ -133,8 +135,17 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
                     unverified.append(tid)
                 delta = sc2 - sc1
                 score_diffs.append(delta)
-        time_a, cost_a = measurements_1.get(tid, (None, None))
-        time_b, cost_b = measurements_2.get(tid, (None, None))
+                missing_time += time_a is None or time_b is None
+                if cost_a is None or cost_b is None:
+                    missing_cost += 1
+                elif not (complete_a and complete_b):
+                    incomplete_usage += 1
+
+        # Keep positive partial estimates in JSON, but never compare incomplete totals.
+        if not complete_a and (cost_a == 0 or fmt == "text"):
+            cost_a = None
+        if not complete_b and (cost_b == 0 or fmt == "text"):
+            cost_b = None
         rows.append(
             {
                 "task_id": tid,
@@ -153,8 +164,19 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             }
         )
 
+    shared = len(map_1.keys() & map_2.keys())
+    coverage = {
+        "shared": shared,
+        "provenance_conflicts": len(exclusions),
+        "score": len(score_diffs),
+        "time": len(score_diffs) - missing_time,
+        "cost": len(score_diffs) - missing_cost - incomplete_usage,
+        "missing_or_invalid_time": missing_time,
+        "missing_or_invalid_cost": missing_cost,
+        "incomplete_usage": incomplete_usage,
+    }
     if fmt == "json":
-        emit_json({"tool_a": tool_1, "tool_b": tool_2, "rows": rows})
+        emit_json({"tool_a": tool_1, "tool_b": tool_2, "rows": rows, "delta_coverage": coverage})
         return
 
     table = Table(title=f"{tool_1} vs {tool_2}", header_style="bold")
@@ -184,7 +206,6 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         cost_delta = "-" if cost_a is None or cost_b is None else f"${cost_b - cost_a:+.2f}"
         table.add_row(row["task_id"], s1, s2, delta_str, time_delta, cost_delta)
     console.print(table)
-    shared = len(map_1.keys() & map_2.keys())
     if shared < len(all_tasks):
         console.print(f"Task IDs in both runs: {shared}/{len(all_tasks)}.")
     for reason in exclusions:
@@ -198,6 +219,15 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             f"unverified {len(unverified)} (included), "
             f"excluded {len(exclusions)}."
         )
+        click.echo(
+            f"Delta coverage across {shared} shared IDs: score {coverage['score']}, "
+            f"time {coverage['time']}, cost {coverage['cost']}."
+        )
+        if missing_time or missing_cost or incomplete_usage:
+            click.echo(
+                f"Unavailable for score pairs: missing or invalid time {missing_time}, "
+                f"missing or invalid cost {missing_cost}, incomplete usage {incomplete_usage}."
+            )
     if score_diffs:
         mean_delta = sum(score_diffs) / len(score_diffs)
         wins = sum(1 for d in score_diffs if d > 0)

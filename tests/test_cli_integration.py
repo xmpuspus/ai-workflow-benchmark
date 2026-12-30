@@ -184,7 +184,16 @@ def test_compare_recorded_measurements(tmp_path):
             args = ["compare", str(first), str(second)]
             result = runner.invoke(cli, [*args, "--format", "json"])
             assert result.exit_code == 0, result.output
-            row = json.loads(result.output)["rows"][0]
+            payload = json.loads(result.output)
+            row = payload["rows"][0]
+            coverage = payload["delta_coverage"]
+            assert coverage["shared"] == coverage["score"] == 1
+            assert coverage["time"] == int(seconds is not None)
+            assert coverage["cost"] == int(cost == 0)
+            assert coverage["missing_or_invalid_time"] == int(seconds is None)
+            if cost == 1:
+                assert coverage["incomplete_usage"] == 1
+                assert coverage["missing_or_invalid_cost"] == 0
             assert row[f"time_{side}"] == seconds
             assert row[f"cost_{side}"] == cost
             assert row["score_delta"] == 0
@@ -235,7 +244,10 @@ def test_compare_pair_provenance(tmp_path):
         (right / "BF-001.json").write_text(json.dumps(receipt))
         result = runner.invoke(cli, [*args, "--format", "json"])
         assert result.exit_code == 0, result.output
-        first, second = json.loads(result.output)["rows"]
+        payload = json.loads(result.output)
+        first, second = payload["rows"]
+        coverage = payload["delta_coverage"]
+        assert coverage["shared"] == 2
         assert first["provenance"] == {
             "task_definition_hash": task_status,
             "evaluator_version": evaluator_status,
@@ -246,9 +258,14 @@ def test_compare_pair_provenance(tmp_path):
         text = runner.invoke(cli, args)
         assert text.exit_code == 0, text.output
         if "mismatch" in (task_status, evaluator_status):
+            assert coverage["provenance_conflicts"] == 1
+            assert coverage["score"] == coverage["time"] == coverage["cost"] == 1
+            assert "Delta coverage across 2 shared IDs: score 1, time 1, cost 1." in text.output
             assert first["score_delta"] is None
             assert "Mean score Δ: 0.0" in text.output and "ties 1  (n=1)" in text.output
             assert "+60s" not in text.output and "$+60.00" not in text.output
         else:
+            assert coverage["provenance_conflicts"] == 0
+            assert coverage["score"] == coverage["time"] == coverage["cost"] == 2
             assert first["score_delta"] == 60
             assert "unverified 1" in text.output and "Mean score Δ: +30.0" in text.output
