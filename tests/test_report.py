@@ -244,10 +244,12 @@ def test_render_report_without_grading_fields(tmp_path):
     run_dir = tmp_path / "older"
     _save_result(run_dir)
     report = build_report(run_dir)
+    del report["partial_credit_coverage"]
     del report["grading_coverage"]
     del report["attempts"][0]["grading_evidence"]
     text = render_text(report)
     html = render_html(report)
+    assert "In-range partial credit" not in text + html
     assert "grading denominator" not in text + html
     assert "BF-001: passed; execution unknown; stage pending" in text.splitlines()
     assert "<summary>BF-001: passed</summary>" in html
@@ -470,3 +472,89 @@ def test_report_distinguishes_quality_statuses(tmp_path):
         "total": 4,
         "statuses": {"measured_clean": 1, "measured_findings": 1, "failed": 1, "<other>": 1},
     }
+
+
+def test_report_partial_credit_coverage_by_outcome(tmp_path):
+    from awb.cli import cli
+
+    cases = [
+        (True, 0.5, 0.5),
+        (True, 0, 0),
+        (False, 0, 100),
+        (False, None, 100),
+        (False, 101, 100),
+        (False, -1, 100),
+        (False, True, 100),
+        (False, float("nan"), 100),
+        (False, 0, float("inf")),
+    ]
+    for i, (success, score, maximum) in enumerate(cases):
+        receipt = {
+            "task_id": "sum",
+            "run_id": "saved",
+            "tool": "synthetic",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "outcome": {
+                "success": success,
+                "partial_credit_score": score,
+                "partial_credit_max": maximum,
+            },
+        }
+        (tmp_path / f"{i}.json").write_text(json.dumps(receipt))
+
+    runner = CliRunner()
+    args = ["report", str(tmp_path)]
+    result = runner.invoke(cli, [*args, "--format", "json"])
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["counts"] == {"results": 9, "passed": 2, "failed": 7, "tasks": 1}
+    assert report["grading_coverage"]["with_positive_denominator"] == 7
+    assert report["partial_credit_coverage"] == {
+        "in_range": 2,
+        "passed_in_range": 1,
+        "failed_in_range": 1,
+        "total": 9,
+    }
+    text = runner.invoke(cli, args)
+    page = runner.invoke(cli, [*args, "--format", "html"])
+    assert text.exit_code == page.exit_code == 0
+    for output in (text.output, (tmp_path / "awb-report.html").read_text()):
+        assert "In-range partial credit: 2 of 9 attempts. Among passes: 1 of 2." in output
+        assert "Among failures: 1 of 7." in output
+
+
+def test_partial_credit_breakdown_requires_boolean_success(tmp_path):
+    from awb.cli import cli
+
+    _save_result(tmp_path)
+    first = next(tmp_path.glob("*.json"))
+    receipt = json.loads(first.read_text())
+    receipt["outcome"].update(success=False, partial_credit_score=1, partial_credit_max=1)
+    (tmp_path / "second.json").write_text(json.dumps(receipt))
+    runner = CliRunner()
+    args = ["report", str(tmp_path)]
+    for flag in (2, 1, 0, 0.5, True):
+        receipt["outcome"]["success"] = flag
+        first.write_text(json.dumps(receipt))
+        result = runner.invoke(cli, [*args, "--format", "json"])
+        text = runner.invoke(cli, args)
+        page = runner.invoke(cli, [*args, "--format", "html"])
+        assert result.exit_code == text.exit_code == page.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["counts"]["passed"] == flag
+        assert payload["counts"]["failed"] == 2 - flag
+        credit = payload["partial_credit_coverage"]
+        assert credit["in_range"] == credit["total"] == 2
+        if flag is True:
+            assert credit["passed_in_range"] == credit["failed_in_range"] == 1
+        else:
+            assert credit["passed_in_range"] is None
+            assert credit["failed_in_range"] is None
+            assert credit["breakdown_unavailable_reason"] == "non_boolean_success"
+        for output in (text.output, (tmp_path / "awb-report.html").read_text()):
+            if flag is True:
+                assert "Among passes: 1 of 1. Among failures: 1 of 1." in output
+            else:
+                assert "Pass/fail breakdown unavailable" in output
+                assert "Among passes:" not in output
+                assert "Among failures:" not in output

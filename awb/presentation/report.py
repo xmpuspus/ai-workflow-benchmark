@@ -46,6 +46,8 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
             "next_step": EMPTY_NEXT_STEP,
         }
 
+    # Legacy counts sum success flags. Only booleans support a pass/fail breakdown.
+    boolean_outcomes = all(isinstance(r.outcome.success, bool) for r in results)
     tools = Counter(result.tool for result in results)
     failed = sorted({result.task_id for result in results if not result.outcome.success})
     measured = {"measured_clean", "measured_findings"}
@@ -64,16 +66,21 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     cohort = assess_cohort_coverage(results)
     attempts = []
     positive = 0
+    in_range = Counter()
     for index, r in enumerate(results):
         error = r.outcome.error
         maximum = r.outcome.partial_credit_max
         has_max = type(maximum) in (int, float) and 0 < maximum < math.inf
         positive += has_max
+        correctness = "passed" if r.outcome.success else "failed"
+        score = r.outcome.partial_credit_score
+        if has_max and _valid_amount(score) and score <= maximum:
+            in_range[correctness] += 1
         attempts.append(
             {
                 "task_id": r.task_id,
                 "tool": r.tool,
-                "correctness": "passed" if r.outcome.success else "failed",
+                "correctness": correctness,
                 "execution_status": getattr(r, "execution_status", "unknown"),
                 "stage": getattr(r, "execution_stage", "unknown"),
                 "termination_reason": getattr(r, "termination_reason", ""),
@@ -83,7 +90,7 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
                     if has_max
                     else "no positive grading denominator recorded"
                 ),
-                "partial_credit": r.outcome.partial_credit_score,
+                "partial_credit": score,
                 "partial_credit_max": r.outcome.partial_credit_max,
                 "elapsed_seconds": elapsed[index] if for_display else r.metrics.wall_clock_seconds,
                 "loaded_instruction_files": getattr(r, "loaded_instruction_files", []),
@@ -97,6 +104,15 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
                 ),
             }
         )
+    credit_coverage = {
+        "in_range": sum(in_range.values()),
+        "passed_in_range": in_range["passed"] if boolean_outcomes else None,
+        "failed_in_range": in_range["failed"] if boolean_outcomes else None,
+        "total": len(results),
+    }
+    if not boolean_outcomes:
+        credit_coverage["breakdown_unavailable_reason"] = "non_boolean_success"
+
     cost_complete = all(getattr(r, "usage_status", "unknown") == "complete" for r in results)
     recorded = sum(r.cost.estimated_cost_usd for r in results)
     if for_display:
@@ -112,6 +128,7 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
         "tools": dict(sorted(tools.items())),
         "failed_tasks": failed,
         "coverage": coverage,
+        "partial_credit_coverage": credit_coverage,
         "grading_coverage": {
             "with_positive_denominator": positive,
             "without_positive_denominator": len(results) - positive,
@@ -243,6 +260,20 @@ def _context_summary(attempts: list[dict]) -> str:
     )
 
 
+def _partial_credit_summary(report: dict) -> str:
+    coverage = report["partial_credit_coverage"]
+    total = coverage["total"]
+    unit = "attempt" if total == 1 else "attempts"
+    summary = f"In-range partial credit: {coverage['in_range']} of {total} {unit}."
+    if coverage.get("breakdown_unavailable_reason"):
+        return summary + " Pass/fail breakdown unavailable because a success flag is not Boolean."
+    for outcome, label in (("passed", "passes"), ("failed", "failures")):
+        count = report["counts"][outcome]
+        if count:
+            summary += f" Among {label}: {coverage[outcome + '_in_range']} of {count}."
+    return summary + " Scores must be between zero and a positive maximum, inclusive."
+
+
 def _grading_summary(report: dict) -> str:
     return (
         "Attempts with a positive grading denominator: {with_positive_denominator}. "
@@ -263,6 +294,8 @@ def render_text(report: dict) -> str:
         "Results: {results} | Passed: {passed} | Failed: {failed} | Tasks: {tasks}".format(**counts)
     )
     if report.get("attempts"):
+        if "partial_credit_coverage" in report:
+            lines.append(_partial_credit_summary(report))
         lines.append(_execution_summary(report["attempts"]))
         lines.append(_elapsed_summary(report["attempts"]))
         lines.append(_context_summary(report["attempts"]))
@@ -315,7 +348,9 @@ def render_html(report: dict) -> str:
     )
     execution = ""
     if report.get("attempts"):
-        execution = f"<p>{html.escape(_execution_summary(report['attempts']))}</p>"
+        if "partial_credit_coverage" in report:
+            execution += f"<p>{html.escape(_partial_credit_summary(report))}</p>"
+        execution += f"<p>{html.escape(_execution_summary(report['attempts']))}</p>"
         execution += f"<p>{html.escape(_elapsed_summary(report['attempts']))}</p>"
         execution += f"<p>{html.escape(_context_summary(report['attempts']))}</p>"
     failed = ", ".join(report.get("failed_tasks", [])) or "None"
