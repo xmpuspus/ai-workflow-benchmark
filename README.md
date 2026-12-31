@@ -390,7 +390,11 @@ Groups results by tool. It reports total spend, spend per solved task, wasted sp
 
 ### `awb compare` - Compare two runs
 
-Side-by-side comparison of two benchmark runs with significance testing.
+Compare saved runs by task ID. A recorded **0/100** counts as zero credit. **0/0** has no
+score, even when the attempt has a pass/fail outcome. The mean and win/loss/tie counts
+include only pairs with finite, in-range scores, positive maxima and no known task or
+evaluator conflict. Unverified pairs are labeled. Time and cost deltas also require an
+included score pair.
 
 ### `awb tools` - List adapters
 

@@ -37,8 +37,16 @@ def _provenance_status(left: object, right: object) -> str:
     return "match" if left == right else "mismatch"
 
 
-def _comparison_status(score: float | None, passed: bool) -> str:
-    if score is None:
+def _score_percent(points: object, maximum: object) -> float | None:
+    score = _measurement(points)
+    limit = _measurement(maximum)
+    if score is None or limit is None or limit == 0 or score > limit:
+        return None
+    return score / limit * 100
+
+
+def _comparison_status(present: bool, passed: bool) -> str:
+    if not present:
         return f"[{MUTED}]MISSING[/{MUTED}]"
     return f"[{OK}]PASS[/{OK}]" if passed else f"[{BAD}]FAIL[/{BAD}]"
 
@@ -63,6 +71,10 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         results = []
         measurements = {}
         for result, raw in recorder.iter_run_records(Path(directory)):
+            if not isinstance(result.outcome.success, bool):
+                raise click.BadParameter(
+                    f"Task {result.task_id!r}: outcome.success must be Boolean"
+                )
             results.append(result)
             # Read before legacy defaults turn omitted measurements into zero.
             seconds = _measurement(raw.get("metrics", {}).get("wall_clock_seconds"))
@@ -100,17 +112,18 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     score_diffs: list[float] = []
     missing_time = missing_cost = incomplete_usage = 0
     exclusions = []
+    unavailable = 0
     unverified = []
     for tid in all_tasks:
         r1 = map_1.get(tid)
         r2 = map_2.get(tid)
         sc1 = (
-            (r1.outcome.partial_credit_score / max(r1.outcome.partial_credit_max, 1)) * 100
+            _score_percent(r1.outcome.partial_credit_score, r1.outcome.partial_credit_max)
             if r1
             else None
         )
         sc2 = (
-            (r2.outcome.partial_credit_score / max(r2.outcome.partial_credit_max, 1)) * 100
+            _score_percent(r2.outcome.partial_credit_score, r2.outcome.partial_credit_max)
             if r2
             else None
         )
@@ -118,6 +131,11 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         time_b, cost_b = measurements_2.get(tid, (None, None))
         complete_a = r1 is not None and r1.usage_status == "complete"
         complete_b = r2 is not None and r2.usage_status == "complete"
+        unscored = []
+        if r1 and sc1 is None:
+            unscored.append("a")
+        if r2 and sc2 is None:
+            unscored.append("b")
         provenance = None
         delta = None
         if r1 and r2:
@@ -127,9 +145,10 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             }
             conflicts = [field for field, status in provenance.items() if status == "mismatch"]
             if conflicts:
-                exclusions.append(
-                    f"Excluded {tid!r}: {', '.join(conflicts)} mismatch (scores {sc1} vs {sc2})"
-                )
+                scores = "" if unscored else f" (scores {sc1} vs {sc2})"
+                exclusions.append(f"Excluded {tid!r}: {', '.join(conflicts)} mismatch{scores}")
+            elif sc1 is None or sc2 is None:
+                unavailable += 1
             else:
                 if "unknown" in provenance.values():
                     unverified.append(tid)
@@ -163,11 +182,14 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
                 "cost_b": cost_b,
             }
         )
+        if unscored:
+            rows[-1]["unavailable_score_sides"] = unscored
 
     shared = len(map_1.keys() & map_2.keys())
     coverage = {
         "shared": shared,
         "provenance_conflicts": len(exclusions),
+        "unavailable_score": unavailable,
         "score": len(score_diffs),
         "time": len(score_diffs) - missing_time,
         "cost": len(score_diffs) - missing_cost - incomplete_usage,
@@ -187,8 +209,8 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
     table.add_column("Time Δ", justify="right")
     table.add_column("Cost Δ", justify="right")
     for row in rows:
-        s1 = _comparison_status(row["score_a"], row["pass_a"])
-        s2 = _comparison_status(row["score_b"], row["pass_b"])
+        s1 = _comparison_status(row["task_id"] in map_1, row["pass_a"])
+        s2 = _comparison_status(row["task_id"] in map_2, row["pass_b"])
         delta = row["score_delta"]
         if delta is None:
             table.add_row(row["task_id"], s1, s2, "-", "-", "-")
@@ -210,14 +232,23 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
         console.print(f"Task IDs in both runs: {shared}/{len(all_tasks)}.")
     for reason in exclusions:
         click.echo(reason)
+    for row in rows:
+        if sides := row.get("unavailable_score_sides"):
+            label = "first run" if sides == ["a"] else "second run"
+            if len(sides) == 2:
+                label = "both runs"
+            click.echo(f"{row['task_id']!r}: score unavailable in {label}.")
+    if any("unavailable_score_sides" in row for row in rows):
+        click.echo("Scores require finite points from zero through a positive finite maximum.")
     if 0 < len(unverified) < len(score_diffs):
         click.echo("Unverified task IDs: " + ", ".join(map(repr, unverified)))
     if shared:
+        heading = "Score pairing" if unavailable else "Task hash and evaluator version"
         click.echo(
-            f"Task hash and evaluator version across {shared} shared IDs: "
+            f"{heading} across {shared} shared IDs: "
             f"matched {len(score_diffs) - len(unverified)}, "
             f"unverified {len(unverified)} (included), "
-            f"excluded {len(exclusions)}."
+            f"excluded {len(exclusions) + unavailable}."
         )
         click.echo(
             f"Delta coverage across {shared} shared IDs: score {coverage['score']}, "
