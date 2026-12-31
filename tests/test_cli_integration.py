@@ -320,7 +320,28 @@ def test_compare_unavailable_scores(tmp_path):
         assert "FAIL" in text.output and "PASS" in text.output and "MISSING" not in text.output
         assert "score unavailable" in text.output and "Mean score" not in text.output
 
+    for a, b, tied in [
+        ((0.1, 0.3), (1, 3), True),
+        ((0, 1), (1e-20, 1), False),
+        ((0.5, 1), (0.50000000000001, 1), False),
+    ]:
+        save(left, "A", *a)
+        save(right, "A", *b)
+        for first, second, sign in [(left, right, 1), (right, left, -1)]:
+            pair = ["compare", str(first), str(second)]
+            result = runner.invoke(cli, [*pair, "--format", "json"])
+            text = runner.invoke(cli, pair)
+            assert result.exit_code == text.exit_code == 0
+            delta = json.loads(result.output)["rows"][0]["score_delta"]
+            if tied:
+                assert delta == 0
+                assert "Mean score Δ: 0.0  wins 0 / losses 0 / ties 1" in text.output
+            else:
+                assert delta * sign > 0
+                assert ("wins 1" if sign > 0 else "losses 1") in text.output
+
     save(left, "A", 0, 0)
+    save(right, "A", 100, 100, success=True)
     save(left, "B", 0.25, 0.5)
     save(right, "B", 50, 100)
     save(left, "C", 0, 0, "first")

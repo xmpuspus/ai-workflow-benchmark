@@ -152,7 +152,9 @@ def compare(run_dir_1: str, run_dir_2: str, fmt: str):
             else:
                 if "unknown" in provenance.values():
                     unverified.append(tid)
-                delta = sc2 - sc1
+                # Ignore rounding from equivalent ratios without flattening tiny gains from zero.
+                tied = math.isclose(sc1, sc2, rel_tol=1e-15, abs_tol=0.0)
+                delta = 0.0 if tied else sc2 - sc1
                 score_diffs.append(delta)
                 missing_time += time_a is None or time_b is None
                 if cost_a is None or cost_b is None:
