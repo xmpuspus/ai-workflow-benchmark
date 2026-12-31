@@ -84,7 +84,7 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
                 (
                     f"{cheapest.tool}  {cheapest.credits_per_solved:.2f} credits "
                     f"(${cheapest.cost_per_solved:.2f} equivalent)"
-                    if cheapest.credits_per_solved is not None
+                    if cheapest.credit_status == "complete"
                     else f"{cheapest.tool}  ${cheapest.cost_per_solved:.2f}"
                 ),
                 subtitle=f"{cheapest.n_solved}/{cheapest.n_tasks} solved",
@@ -113,6 +113,13 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
                 f"{r.tool} unranked: {r.priced_attempts}/{r.n_tasks} complete USD estimates",
                 markup=False,
             )
+        if r.credit_status == "incomplete":
+            console.print(
+                f"{r.tool} — Incomplete credits ({r.credit_attempts}/{r.n_tasks} complete)",
+                markup=False,
+            )
+        elif r.credit_status == "overflow":
+            console.print(f"{r.tool} — Credit total out of range", markup=False)
         solved_str = f"{r.n_solved}/{r.n_tasks}"
         cost_per_solved_str = (
             f"${r.cost_per_solved:.2f}"
@@ -132,12 +139,12 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
             f"${r.wasted_cost_usd:.2f}" if complete else "n/a",
             (
                 f"{r.total_credits:.2f}"
-                if r.total_credits is not None
+                if r.credit_status == "complete"
                 else f"[{MUTED}]n/a[/{MUTED}]"
             ),
             (
                 f"{r.credits_per_solved:.2f}"
-                if r.credits_per_solved is not None
+                if r.credit_status == "complete" and r.credits_per_solved is not None
                 else f"[{MUTED}]n/a[/{MUTED}]"
             ),
             tokens_str,

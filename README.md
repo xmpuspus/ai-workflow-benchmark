@@ -393,6 +393,13 @@ on every attempt can rank cheapest. Explicit zero counts. In JSON, check
 `ranking_eligible` and `priced_attempts` against `n_tasks`. With incomplete coverage,
 USD figures reflect recorded subtotals only. A zero subtotal does not establish free usage.
 
+Native credits have separate coverage and do not affect USD ranking. In JSON,
+`credit_attempts` counts attempts with complete usage and a finite, nonnegative
+credit estimate. Only `credit_status: "complete"` covers every attempt. For
+`"incomplete"`, numeric credit fields use the recorded subtotal with the usual
+task and solve counts. The terminal hides these partial figures. Absent estimates
+(`"absent"`) and totals outside the supported range (`"overflow"`) yield null credit fields.
+
 ### `awb compare` - Compare two runs
 
 Compare saved runs by task ID. A recorded **0/100** counts as zero credit. **0/0** has no

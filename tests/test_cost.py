@@ -359,3 +359,62 @@ def test_cost_ranks_before_rounding_in_either_order(tmp_path):
         assert [r["tool"] for r in reports] == ["free", "tiny"]
         assert [r["cost_per_solved"] for r in reports] == [0, 0]
         assert "free  $0.00" in runner.invoke(cost, dirs).output
+
+
+def test_credit_coverage_is_independent_of_usd_ranking(tmp_path):
+    other = tmp_path / "second"
+    other.mkdir()
+    fields = {"usage_status": "complete", "estimated_cost_usd": 0.4, "estimated_credits": 10}
+    _write_cost(tmp_path, "mixed", fields)
+    _write_cost(other, "mixed", {"usage_status": "complete", "estimated_cost_usd": 0.6}, False)
+    _write_cost(tmp_path, "native", {"usage_status": "complete", "estimated_credits": 0})
+    _write_cost(tmp_path, "usd", {"usage_status": "complete", "estimated_cost_usd": 2})
+    dirs = [str(tmp_path), str(other)]
+    runner = CliRunner()
+    result = runner.invoke(cost, [*dirs, "--format", "json"])
+    assert result.exit_code == 0
+    mixed, usd, native = json.loads(result.output)
+    assert mixed["ranking_eligible"] and mixed["cost_per_solved"] == 1
+    assert mixed["credit_status"] == "incomplete" and mixed["credit_attempts"] == 1
+    assert mixed["total_credits"] == mixed["credits_per_solved"] == 10
+    assert usd["credit_status"] == "absent" and usd["total_credits"] is None
+    assert native["credit_status"] == "complete" and native["total_credits"] == 0
+    assert not native["ranking_eligible"]
+    text = runner.invoke(cost, dirs)
+    assert text.exit_code == 0
+    assert "mixed  $1.00" in text.output
+    assert "Incomplete credits (1/2 complete)" in text.output
+    assert "10.00" not in text.output and "equivalent" not in text.output
+
+
+def test_credit_evidence_boundaries(tmp_path):
+    fields = {"usage_status": "complete", "estimated_cost_usd": 1}
+    for i, value in enumerate([None, False, -1, "0", float("nan"), float("inf")]):
+        _write_cost(tmp_path, f"bad{i}", {**fields, "estimated_credits": value})
+    for status in ("partial", "unknown"):
+        _write_cost(tmp_path, status, {**fields, "usage_status": status, "estimated_credits": 2})
+    _write_cost(tmp_path, "failed", {**fields, "estimated_credits": 5}, False)
+    _write_cost(tmp_path, "zero", {**fields, "estimated_credits": 0, "estimated_cost_usd": 0})
+    large = {**fields, "estimated_credits": 1e308}
+    _write_cost(tmp_path, "large", large)
+    (tmp_path / "sum_large.json").replace(tmp_path / "second.json")
+    _write_cost(tmp_path, "large", large, False)
+    runner = CliRunner()
+    result = runner.invoke(cost, [str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    reports = {r["tool"]: r for r in json.loads(result.output)}
+    for i in range(6):
+        bad = reports[f"bad{i}"]
+        assert bad["credit_attempts"] == 0 and bad["total_credits"] is None
+        assert bad["ranking_eligible"]
+    for status in ("partial", "unknown"):
+        assert reports[status]["credit_status"] == "incomplete"
+        assert reports[status]["total_credits"] == 2
+    assert reports["failed"]["wasted_credits"] == 5
+    assert reports["failed"]["credits_per_solved"] is None
+    assert reports["large"]["credit_status"] == "overflow"
+    assert reports["large"]["total_credits"] is None
+    assert reports["large"]["ranking_eligible"]
+    text = runner.invoke(cost, [str(tmp_path)])
+    assert "Credit total out of range" in text.output
+    assert "zero  0.00 credits" in text.output
