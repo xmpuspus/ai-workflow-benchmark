@@ -25,6 +25,8 @@ class CostReport:
     wasted_credits: float | None
     priced_attempts: int
     ranking_eligible: bool
+    credit_attempts: int
+    credit_status: str
 
 
 def build_cost_report(results) -> list[CostReport]:
@@ -57,16 +59,28 @@ def build_cost_report(results) -> list[CostReport]:
             raise ValueError(f"USD total for {tool!r} exceeds the supported range")
         wasted_cost = sum(amount for r, amount in recorded if not r.outcome.success)
         total_tokens = sum((r.cost.input_tokens or 0) + (r.cost.output_tokens or 0) for r in rs)
-        credit_values = [
-            r.cost.estimated_credits for r in rs if r.cost.estimated_credits is not None
-        ]
-        total_credits = sum(credit_values) if credit_values else None
-        wasted_credit_values = [
-            r.cost.estimated_credits
+        recorded_credits = [
+            (r, value)
             for r in rs
-            if not r.outcome.success and r.cost.estimated_credits is not None
+            if type(value := r.cost.estimated_credits) in (int, float) and 0 <= value < math.inf
         ]
-        wasted_credits = sum(wasted_credit_values) if credit_values else None
+        credit_attempts = sum(r.cost.usage_status == "complete" for r, _ in recorded_credits)
+        credit_status = "complete" if credit_attempts == n_tasks else "incomplete"
+        if all(r.cost.estimated_credits is None for r in rs):
+            credit_status = "absent"
+        try:
+            total_credits = sum(v for _, v in recorded_credits) if recorded_credits else None
+            wasted_credits = (
+                sum(v for r, v in recorded_credits if not r.outcome.success)
+                if recorded_credits
+                else None
+            )
+            if total_credits is not None and total_credits > sys.float_info.max:
+                raise OverflowError
+        except OverflowError:
+            # Native credits are optional and do not determine USD eligibility.
+            credit_status = "overflow"
+            total_credits = wasted_credits = None
         cost_per_task = total_cost / n_tasks if n_tasks else 0.0
         cost_per_solved = (total_cost / n_solved) if n_solved and recorded else None
         unrounded[tool] = cost_per_solved
@@ -77,6 +91,8 @@ def build_cost_report(results) -> list[CostReport]:
                 n_tasks=n_tasks,
                 n_solved=n_solved,
                 priced_attempts=priced,
+                credit_attempts=credit_attempts,
+                credit_status=credit_status,
                 ranking_eligible=bool(n_solved and priced == n_tasks),
                 total_cost_usd=round(total_cost, 4),
                 cost_per_task=round(cost_per_task, 4),
