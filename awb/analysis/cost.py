@@ -59,19 +59,21 @@ def build_cost_report(results) -> list[CostReport]:
             raise ValueError(f"USD total for {tool!r} exceeds the supported range")
         wasted_cost = sum(amount for r, amount in recorded if not r.outcome.success)
         total_tokens = sum((r.cost.input_tokens or 0) + (r.cost.output_tokens or 0) for r in rs)
-        credits = [
+        recorded_credits = [
             (r, value)
             for r in rs
             if type(value := r.cost.estimated_credits) in (int, float) and 0 <= value < math.inf
         ]
-        credit_attempts = sum(r.cost.usage_status == "complete" for r, _ in credits)
+        credit_attempts = sum(r.cost.usage_status == "complete" for r, _ in recorded_credits)
         credit_status = "complete" if credit_attempts == n_tasks else "incomplete"
         if all(r.cost.estimated_credits is None for r in rs):
             credit_status = "absent"
         try:
-            total_credits = sum(v for _, v in credits) if credits else None
+            total_credits = sum(v for _, v in recorded_credits) if recorded_credits else None
             wasted_credits = (
-                sum(v for r, v in credits if not r.outcome.success) if credits else None
+                sum(v for r, v in recorded_credits if not r.outcome.success)
+                if recorded_credits
+                else None
             )
             if total_credits is not None and total_credits > sys.float_info.max:
                 raise OverflowError
