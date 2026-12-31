@@ -388,6 +388,11 @@ awb cost results/runs/<run_dir>/ [<more_run_dirs>...]
 
 Groups results by tool. It reports total spend, spend per solved task, wasted spend, and tokens per solve. Failed attempts count toward spend per solved task. ChatGPT-authenticated Codex runs keep native credits and show a dollar-equivalent estimate. A timeout without a final usage event makes the reported credits a lower bound.
 
+Only tools with a solve and a finite, nonnegative USD estimate with complete usage
+on every attempt can rank cheapest. Explicit zero counts. In JSON, check
+`ranking_eligible` and `priced_attempts` against `n_tasks`. With incomplete coverage,
+USD figures reflect recorded subtotals only. A zero subtotal does not establish free usage.
+
 ### `awb compare` - Compare two runs
 
 Compare saved runs by task ID. A recorded **0/100** counts as zero credit. **0/0** has no

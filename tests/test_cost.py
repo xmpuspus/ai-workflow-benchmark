@@ -256,3 +256,106 @@ def test_build_cost_report_tolerates_none_cost_fields():
     assert r.total_cost_usd == 2.0
     assert r.wasted_cost_usd == 2.0
     assert r.cost_per_solved == 2.0
+
+
+def _write_cost(directory, tool, fields, success=True):
+    _write_result_file(directory, _make_result("sum", tool, success=success))
+    path = directory / f"sum_{tool}.json"
+    data = json.loads(path.read_text())
+    data["cost"] = fields
+    path.write_text(json.dumps(data))
+
+
+def test_cost_ranks_only_fully_priced_tools_across_directories(tmp_path):
+    other = tmp_path / "second"
+    other.mkdir()
+    complete = {"usage_status": "complete", "estimated_cost_usd": 1}
+    _write_cost(tmp_path, "paid", complete)
+    _write_cost(other, "paid", {**complete, "estimated_cost_usd": 2}, success=False)
+    _write_cost(tmp_path, "mixed", complete)
+    _write_cost(other, "mixed", {"usage_status": "complete"}, success=False)
+    _write_cost(tmp_path, "partial", {**complete, "usage_status": "partial"})
+    _write_cost(tmp_path, "legacy", {"estimated_cost_usd": 0})
+
+    runner = CliRunner()
+    dirs = [str(tmp_path), str(other)]
+    result = runner.invoke(cost, [*dirs, "--format", "json"])
+    assert result.exit_code == 0
+    reports = json.loads(result.output)
+    assert [r["tool"] for r in reports if r["ranking_eligible"]] == ["paid"]
+    assert reports[0]["cost_per_solved"] == 3
+    assert reports[0]["wasted_cost_usd"] == 2
+    mixed = next(r for r in reports if r["tool"] == "mixed")
+    assert mixed["priced_attempts"] == 1
+    assert mixed["total_cost_usd"] == 1
+    text = runner.invoke(cost, dirs)
+    assert "paid  $3.00" in text.output
+    assert "mixed unranked: 1/2" in text.output
+
+    _write_cost(other, "free", {**complete, "estimated_cost_usd": 0})
+    assert "free  $0.00" in runner.invoke(cost, dirs).output
+
+
+def test_cost_unpriced_solves_are_not_free_or_unsolved(tmp_path):
+    for i, amount in enumerate([None, False, -1, "0", float("nan"), float("inf")]):
+        fields = {"usage_status": "complete", "estimated_cost_usd": amount}
+        _write_cost(tmp_path, f"bad{i}", fields)
+    _write_cost(tmp_path, "missing", {"usage_status": "complete"})
+    runner = CliRunner()
+    result = runner.invoke(cost, [str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    reports = json.loads(result.output)
+    assert len(reports) == 7
+    for report in reports:
+        assert report["priced_attempts"] == 0
+        assert report["ranking_eligible"] is False
+        assert report["cost_per_solved"] is None
+    text = runner.invoke(cost, [str(tmp_path)])
+    assert text.exit_code == 0
+    assert "No cheapest tool available" in text.output
+    assert "No tool solved" not in text.output
+    assert "$0.00" not in text.output
+
+
+def test_cost_rejects_non_boolean_success_before_ranking(tmp_path):
+    fields = {"usage_status": "complete", "estimated_cost_usd": 3}
+    _write_cost(tmp_path, "paid", fields)
+    for invalid in ("false", 1, None):
+        _write_cost(tmp_path, "invalid", {**fields, "estimated_cost_usd": 0}, success=invalid)
+        _assert_cost_error(tmp_path, "outcome.success")
+
+
+def _assert_cost_error(directory, message):
+    runner = CliRunner()
+    text = runner.invoke(cost, [str(directory)])
+    assert text.exit_code == 2
+    assert message in text.output
+    assert "Cheapest" not in text.output
+    result = runner.invoke(cost, [str(directory), "--format", "json"])
+    assert result.exit_code == 2
+    assert message in json.loads(result.output)["error"]
+
+
+def test_cost_rejects_unrepresentable_usd_total(tmp_path):
+    for amount in (1e308, 10**308, 10**400):
+        fields = {"usage_status": "complete", "estimated_cost_usd": amount}
+        _write_cost(tmp_path, "large", fields)
+        (tmp_path / "sum_large.json").replace(tmp_path / "second.json")
+        _write_cost(tmp_path, "large", fields, success=False)
+        _assert_cost_error(tmp_path, "USD total")
+
+
+def test_cost_ranks_before_rounding_in_either_order(tmp_path):
+    other = tmp_path / "second"
+    other.mkdir()
+    fields = {"usage_status": "complete", "estimated_cost_usd": 0.00004}
+    _write_cost(tmp_path, "tiny", fields)
+    _write_cost(other, "free", {**fields, "estimated_cost_usd": 0})
+    runner = CliRunner()
+    for dirs in ([str(tmp_path), str(other)], [str(other), str(tmp_path)]):
+        result = runner.invoke(cost, [*dirs, "--format", "json"])
+        assert result.exit_code == 0
+        reports = json.loads(result.output)
+        assert [r["tool"] for r in reports] == ["free", "tiny"]
+        assert [r["cost_per_solved"] for r in reports] == [0, 0]
+        assert "free  $0.00" in runner.invoke(cost, dirs).output

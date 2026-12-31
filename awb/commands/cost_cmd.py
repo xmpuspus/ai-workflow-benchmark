@@ -16,7 +16,6 @@ from awb.commands._shared import (
     console,
     emit_json,
     headline_panel,
-    load_results_from_dirs,
     resolve_run_dir_or_exit,
 )
 
@@ -51,18 +50,33 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
                 console.print(f"[{BAD}]{message}[/{BAD}]")
             sys.exit(2)
 
-    results = load_results_from_dirs(run_dirs)
+    from awb.core.results import ResultRecorder
+
+    recorder = ResultRecorder()
+    results = []
+    for directory in run_dirs:
+        for result, raw in recorder.iter_run_records(Path(directory)):
+            # Keep absent USD distinct from an explicit zero in this local report.
+            result.cost.estimated_cost_usd = raw.get("cost", {}).get("estimated_cost_usd")
+            results.append(result)
     if not results:
         console.print(f"[{BAD}]No results found[/{BAD}]")
         sys.exit(1)
 
-    reports = build_cost_report(results)
+    try:
+        reports = build_cost_report(results)
+    except (ValueError, OverflowError) as exc:
+        if fmt == "json":
+            emit_json({"status": "error", "error": str(exc)})
+        else:
+            click.echo(f"Cannot calculate cost: {exc}", err=True)
+        raise click.exceptions.Exit(2) from exc
 
     if fmt == "json":
         emit_json(reports)
         return
 
-    cheapest = next((r for r in reports if r.cost_per_solved is not None), None)
+    cheapest = next((r for r in reports if r.ranking_eligible), None)
     if cheapest is not None:
         console.print(
             headline_panel(
@@ -76,6 +90,8 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
                 subtitle=f"{cheapest.n_solved}/{cheapest.n_tasks} solved",
             )
         )
+    elif any(r.n_solved for r in reports):
+        console.print("No cheapest tool available. Solved groups lack complete USD estimates.")
     else:
         console.print(
             f"[{WARN}]No tool solved any task - no cost-per-solved figure available[/{WARN}]"
@@ -91,10 +107,16 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
     table.add_column("Cr/Solved", justify="right")
     table.add_column("Tokens/Solved", justify="right")
     for r in reports:
+        complete = r.priced_attempts == r.n_tasks
+        if not complete:
+            console.print(
+                f"{r.tool} unranked: {r.priced_attempts}/{r.n_tasks} complete USD estimates",
+                markup=False,
+            )
         solved_str = f"{r.n_solved}/{r.n_tasks}"
         cost_per_solved_str = (
             f"${r.cost_per_solved:.2f}"
-            if r.cost_per_solved is not None
+            if r.ranking_eligible
             else f"[{MUTED}]n/a[/{MUTED}]"
         )
         tokens_str = (
@@ -105,9 +127,9 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
         table.add_row(
             r.tool,
             solved_str,
-            f"${r.total_cost_usd:.2f}",
+            f"${r.total_cost_usd:.2f}" if complete else "n/a",
             cost_per_solved_str,
-            f"${r.wasted_cost_usd:.2f}",
+            f"${r.wasted_cost_usd:.2f}" if complete else "n/a",
             (
                 f"{r.total_credits:.2f}"
                 if r.total_credits is not None
