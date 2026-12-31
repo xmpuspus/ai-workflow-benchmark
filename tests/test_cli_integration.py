@@ -269,3 +269,92 @@ def test_compare_pair_provenance(tmp_path):
             assert coverage["score"] == coverage["time"] == coverage["cost"] == 2
             assert first["score_delta"] == 60
             assert "unverified 1" in text.output and "Mean score Δ: +30.0" in text.output
+
+
+def test_compare_unavailable_scores(tmp_path):
+    from click.testing import CliRunner
+
+    from awb.cli import cli
+
+    left, right = tmp_path / "left", tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    def save(directory, task, points, maximum, fingerprint="", success=False):
+        receipt = {
+            "task_id": task,
+            "tool": directory.name,
+            "run_id": directory.name,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "task_definition_hash": fingerprint,
+            "outcome": {
+                "success": success,
+                "partial_credit_score": points,
+                "partial_credit_max": maximum,
+            },
+            "metrics": {"wall_clock_seconds": 1},
+            "cost": {"estimated_cost_usd": 1, "usage_status": "complete"},
+        }
+        (directory / f"{task}.json").write_text(json.dumps(receipt))
+
+    runner = CliRunner()
+    args = ["compare", str(left), str(right)]
+    save(right, "A", 100, 100, success=True)
+    for points, maximum in [
+        (0, 0), (1, -1), (-1, 1), (2, 1), (True, 1), (0, True),
+        (None, 1), ("1", 1), (float("nan"), 1), (0, float("inf")),
+    ]:
+        save(left, "A", points, maximum)
+        result = runner.invoke(cli, [*args, "--format", "json"])
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        row = payload["rows"][0]
+        assert row["score_a"] is row["score_delta"] is None
+        assert row["score_b"] == 100 and row["unavailable_score_sides"] == ["a"]
+        assert row["pass_a"] is False and row["pass_b"] is True
+        coverage = payload["delta_coverage"]
+        assert coverage["unavailable_score"] == 1
+        assert coverage["score"] == coverage["time"] == coverage["cost"] == 0
+        text = runner.invoke(cli, args)
+        assert text.exit_code == 0, text.output
+        assert "FAIL" in text.output and "PASS" in text.output and "MISSING" not in text.output
+        assert "score unavailable" in text.output and "Mean score" not in text.output
+
+    for a, b, tied in [
+        ((0.1, 0.3), (1, 3), True),
+        ((0, 1), (1e-20, 1), False),
+        ((0.5, 1), (0.50000000000001, 1), False),
+    ]:
+        save(left, "A", *a)
+        save(right, "A", *b)
+        for first, second, sign in [(left, right, 1), (right, left, -1)]:
+            pair = ["compare", str(first), str(second)]
+            result = runner.invoke(cli, [*pair, "--format", "json"])
+            text = runner.invoke(cli, pair)
+            assert result.exit_code == text.exit_code == 0
+            delta = json.loads(result.output)["rows"][0]["score_delta"]
+            if tied:
+                assert delta == 0
+                assert "Mean score Δ: 0.0  wins 0 / losses 0 / ties 1" in text.output
+            else:
+                assert delta * sign > 0
+                assert ("wins 1" if sign > 0 else "losses 1") in text.output
+
+    save(left, "A", 0, 0)
+    save(right, "A", 100, 100, success=True)
+    save(left, "B", 0.25, 0.5)
+    save(right, "B", 50, 100)
+    save(left, "C", 0, 0, "first")
+    save(right, "C", 0, 100, "second")
+    payload = json.loads(runner.invoke(cli, [*args, "--format", "json"]).output)
+    coverage = payload["delta_coverage"]
+    assert coverage["shared"] == 3
+    assert coverage["provenance_conflicts"] == coverage["unavailable_score"] == 1
+    assert coverage["score"] == coverage["time"] == coverage["cost"] == 1
+    assert payload["rows"][1]["score_a"] == 50
+    assert payload["rows"][2]["score_b"] == 0
+    assert "wins 0 / losses 0 / ties 1  (n=1)" in runner.invoke(cli, args).output
+
+    save(left, "A", 0, 100, success=2)
+    error = runner.invoke(cli, [*args, "--format", "json"])
+    assert error.exit_code == 2 and not error.stdout and "outcome.success" in error.stderr
