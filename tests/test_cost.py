@@ -7,6 +7,7 @@ import json
 from click.testing import CliRunner
 
 from awb.analysis.cost import build_cost_report
+from awb.cli import cli
 from awb.commands.cost_cmd import cost
 from awb.core.config import (
     RunCost,
@@ -418,3 +419,49 @@ def test_credit_evidence_boundaries(tmp_path):
     text = runner.invoke(cost, [str(tmp_path)])
     assert "Credit total out of range" in text.output
     assert "zero  0.00 credits" in text.output
+
+
+def test_token_counts_include_failed_attempts_and_require_both_fields(tmp_path):
+    second = tmp_path / "second"
+    second.mkdir()
+    fields = {"usage_status": "complete", "estimated_cost_usd": 1, "estimated_credits": 4}
+    _write_cost(tmp_path, "sample", {**fields, "input_tokens": 3, "output_tokens": 4})
+    runner = CliRunner()
+    args = ["cost", str(tmp_path), str(second)]
+    for counts in ({"input_tokens": 5}, {"output_tokens": 6}, {}):
+        _write_cost(second, "sample", {**fields, **counts}, success=False)
+        result = runner.invoke(cli, [*args, "--format", "json"])
+        assert result.exit_code == 0
+        report = json.loads(result.output)[0]
+        assert report["total_tokens"] is None
+        assert report["tokens_per_solved"] is None
+        assert report["cost_per_solved"] == 2 and report["ranking_eligible"]
+        assert report["credits_per_solved"] == 8
+        text = runner.invoke(cli, args)
+        assert "Incomplete token counts" in text.output and "n/a" in text.output
+
+    _write_cost(second, "sample", {**fields, "input_tokens": 5, "output_tokens": 6}, False)
+    report = json.loads(runner.invoke(cli, [*args, "--format", "json"]).output)[0]
+    assert report["total_tokens"] == report["tokens_per_solved"] == 18
+    assert "Incomplete token counts" not in runner.invoke(cli, args).output
+
+
+def test_token_counts_distinguish_zero_invalid_and_no_solves(tmp_path):
+    counts = {"input_tokens": 0, "output_tokens": 0}
+    _write_cost(tmp_path, "legacy", counts)
+    _write_cost(tmp_path, "zero", {**counts, "usage_status": "complete"})
+    _write_cost(tmp_path, "failed", {**counts, "output_tokens": 3}, False)
+    for status in ("partial", "unknown"):
+        _write_cost(tmp_path, status, {**counts, "usage_status": status})
+    for i, value in enumerate([None, False, -1, "0", 1.5, float("nan"), float("inf")]):
+        _write_cost(tmp_path, f"invalid{i}", {**counts, "input_tokens": value})
+    result = CliRunner().invoke(cli, ["cost", str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    reports = {r["tool"]: r for r in json.loads(result.output)}
+    for tool in ("legacy", "zero"):
+        assert reports[tool]["total_tokens"] == reports[tool]["tokens_per_solved"] == 0
+    assert reports["failed"]["total_tokens"] == 3
+    assert reports["failed"]["tokens_per_solved"] is None
+    for tool in reports.keys() - {"legacy", "zero", "failed"}:
+        assert reports[tool]["total_tokens"] is None
+        assert reports[tool]["tokens_per_solved"] is None

@@ -56,8 +56,13 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
     results = []
     for directory in run_dirs:
         for result, raw in recorder.iter_run_records(Path(directory)):
-            # Keep absent USD distinct from an explicit zero in this local report.
-            result.cost.estimated_cost_usd = raw.get("cost", {}).get("estimated_cost_usd")
+            # Preserve missing measurements before legacy defaults turn them into zeros.
+            saved = raw.get("cost", {})
+            result.cost.estimated_cost_usd = saved.get("estimated_cost_usd")
+            # Older records can have both counts without a usage status.
+            counts = saved if saved.get("usage_status", "complete") == "complete" else {}
+            result.cost.input_tokens = counts.get("input_tokens")
+            result.cost.output_tokens = counts.get("output_tokens")
             results.append(result)
     if not results:
         console.print(f"[{BAD}]No results found[/{BAD}]")
@@ -126,6 +131,8 @@ def cost(run_dirs: tuple[str, ...], fmt: str):
             if r.ranking_eligible
             else f"[{MUTED}]n/a[/{MUTED}]"
         )
+        if r.total_tokens is None:
+            console.print(f"{r.tool} — Incomplete token counts", markup=False)
         tokens_str = (
             f"{r.tokens_per_solved:,.0f}"
             if r.tokens_per_solved is not None

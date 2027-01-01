@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `awb cost` no longer treats missing token counts as zero. Incomplete attempts,
+  including failures, make token totals and tokens per solve unavailable.
+
 ## 1.7.0 (2026-08-01)
 
 ### Added

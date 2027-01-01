@@ -17,7 +17,7 @@ class CostReport:
     cost_per_task: float
     cost_per_solved: float | None
     wasted_cost_usd: float
-    total_tokens: int
+    total_tokens: int | None
     tokens_per_solved: float | None
     total_credits: float | None
     credits_per_task: float | None
@@ -58,7 +58,8 @@ def build_cost_report(results) -> list[CostReport]:
         if total_cost > sys.float_info.max:
             raise ValueError(f"USD total for {tool!r} exceeds the supported range")
         wasted_cost = sum(amount for r, amount in recorded if not r.outcome.success)
-        total_tokens = sum((r.cost.input_tokens or 0) + (r.cost.output_tokens or 0) for r in rs)
+        counts = [v for r in rs for v in (r.cost.input_tokens, r.cost.output_tokens)]
+        total_tokens = sum(counts) if all(type(v) is int and v >= 0 for v in counts) else None
         recorded_credits = [
             (r, value)
             for r in rs
@@ -84,7 +85,9 @@ def build_cost_report(results) -> list[CostReport]:
         cost_per_task = total_cost / n_tasks if n_tasks else 0.0
         cost_per_solved = (total_cost / n_solved) if n_solved and recorded else None
         unrounded[tool] = cost_per_solved
-        tokens_per_solved = (total_tokens / n_solved) if n_solved else None
+        tokens_per_solved = (
+            total_tokens / n_solved if n_solved and total_tokens is not None else None
+        )
         reports.append(
             CostReport(
                 tool=tool,

@@ -393,6 +393,12 @@ on every attempt can rank cheapest. Explicit zero counts. In JSON, check
 `ranking_eligible` and `priced_attempts` against `n_tasks`. With incomplete coverage,
 USD figures reflect recorded subtotals only. A zero subtotal does not establish free usage.
 
+The token count per solve includes failed attempts. Every attempt needs explicit nonnegative
+integer input and output counts, including zeros. If saved, usage status must be
+`complete`. Otherwise the terminal flags incomplete counts and JSON returns `null`
+for `total_tokens` and `tokens_per_solved`. With no solves, only the rate is unavailable
+when all counts are present.
+
 Native credits have separate coverage and do not affect USD ranking. In JSON,
 `credit_attempts` counts attempts with complete usage and a finite, nonnegative
 credit estimate. Only `credit_status: "complete"` covers every attempt. For
