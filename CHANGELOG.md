@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `awb report` now distinguishes missing USD estimates from zero in JSON.
+  All formats mark partial totals incomplete and reject invalid or overflowing estimates.
 - `awb cost` no longer treats missing token counts as zero. Incomplete attempts,
   including failures, make token totals and tokens per solve unavailable.
 

@@ -386,6 +386,48 @@ def test_report_cost_rejects_invalid_entries_before_summing(tmp_path):
         assert "USD" not in result.output
 
 
+def test_report_cost_coverage_across_formats(tmp_path):
+    from awb.cli import cli
+
+    runner = CliRunner()
+    complete = {"usage_status": "complete"}
+    half = {**complete, "estimated_cost_usd": 0.5}
+    unknown = "Unknown total. No reliable estimate recorded."
+    cases = [
+        ([complete], None, False, unknown),
+        ([{**complete, "estimated_cost_usd": 0}], 0, True, "Recorded estimate: USD 0.00"),
+        ([half, half], 1, True, "Recorded estimate: USD 1.00"),
+        ([half, complete], 0.5, False, "Unknown total. Recorded estimates only: USD 0.50"),
+        ([{**half, "usage_status": "partial"}], 0.5, False, "Unknown total"),
+        ([{**complete, "estimated_cost_usd": 1e308}] * 2, None, False, unknown),
+    ]
+    for bad in (-0.5, True, None, "1", float("inf"), float("nan"), 10**400):
+        cases.append(([half, {**complete, "estimated_cost_usd": bad}], None, False, unknown))
+
+    for index, (costs, amount, is_complete, expected) in enumerate(cases):
+        run = tmp_path / str(index)
+        _save_result(run)
+        path = next(run.glob("*.json"))
+        data = json.loads(path.read_text())
+        for i, cost in enumerate(costs):
+            data["outcome"]["success"] = i == 0
+            target = path if i == 0 else run / "failed.json"
+            target.write_text(json.dumps({**data, "cost": cost}))
+
+        args = ["report", str(run)]
+        result = runner.invoke(cli, [*args, "--format", "json"])
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        json.dumps(payload, allow_nan=False)
+        assert payload["cost"]["recorded_usd"] == amount
+        assert payload["cost"]["complete"] is is_complete
+        text = runner.invoke(cli, args)
+        page = runner.invoke(cli, [*args, "--format", "html"])
+        assert text.exit_code == page.exit_code == 0
+        assert expected in text.output
+        assert expected in (run / "awb-report.html").read_text()
+
+
 def test_report_older_cost_payload_and_tiny_estimate(tmp_path):
     from awb.presentation.report import build_report, render_html, render_text
 

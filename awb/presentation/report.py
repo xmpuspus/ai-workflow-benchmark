@@ -18,6 +18,16 @@ def _valid_amount(value: object) -> bool:
     return type(value) in (int, float) and 0 <= value < math.inf
 
 
+def _recorded_usd(amounts: list) -> int | float | None:
+    if not amounts or not all(map(_valid_amount, amounts)):
+        return None
+    try:
+        total = sum(amounts)
+        return total if math.isfinite(total) else None
+    except OverflowError:
+        return None
+
+
 def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     """Summarize a saved run directory; never inspect adapters or task sources."""
     results = []
@@ -27,11 +37,11 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
         if not isinstance(result.outcome.success, bool):
             raise ValueError(f"Task {result.task_id!r}: outcome.success must be true or false")
         results.append(result)
+        # The legacy loader defaults omitted estimates and durations to zero.
+        if "estimated_cost_usd" in data.get("cost", {}):
+            amounts.append(result.cost.estimated_cost_usd)
         if for_display:
-            # The legacy loader defaults an omitted duration to zero.
             elapsed.append(data.get("metrics", {}).get("wall_clock_seconds"))
-            if "estimated_cost_usd" in data.get("cost", {}):
-                amounts.append(result.cost.estimated_cost_usd)
     task_ids = {result.task_id for result in results}
     passed = sum(result.outcome.success for result in results)
     counts = {
@@ -111,14 +121,12 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
         "total": len(results),
     }
 
-    cost_complete = all(getattr(r, "usage_status", "unknown") == "complete" for r in results)
-    recorded = sum(r.cost.estimated_cost_usd for r in results)
-    if for_display:
-        # A missing estimate defaults to zero in JSON. Check each entry before
-        # displaying the sum so a positive entry cannot mask a negative one.
-        cost_complete = cost_complete and len(amounts) == len(results)
-        if not amounts or not all(map(_valid_amount, amounts)):
-            recorded = None
+    recorded = _recorded_usd(amounts)
+    cost_complete = (
+        recorded is not None
+        and len(amounts) == len(results)
+        and all(r.usage_status == "complete" for r in results)
+    )
     return {
         "status": "evidence_available",
         "run_dir": str(run_dir),
