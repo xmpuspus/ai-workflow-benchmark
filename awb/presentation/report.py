@@ -40,8 +40,15 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
         # The legacy loader defaults omitted estimates and durations to zero.
         if "estimated_cost_usd" in data.get("cost", {}):
             amounts.append(result.cost.estimated_cost_usd)
-        if for_display:
-            elapsed.append(data.get("metrics", {}).get("wall_clock_seconds"))
+        metrics = data.get("metrics", {})
+        seconds = metrics.get("wall_clock_seconds")
+        if "wall_clock_seconds" not in metrics:
+            # Keep the legacy JSON default without counting it as a measurement.
+            elapsed.append(("missing", None if for_display else 0))
+        elif _valid_amount(seconds):
+            elapsed.append(("recorded", seconds))
+        else:
+            elapsed.append(("invalid", None))
     task_ids = {result.task_id for result in results}
     passed = sum(result.outcome.success for result in results)
     counts = {
@@ -78,6 +85,7 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
     positive = 0
     in_range = Counter()
     for index, r in enumerate(results):
+        elapsed_status, elapsed_seconds = elapsed[index]
         error = r.outcome.error
         maximum = r.outcome.partial_credit_max
         has_max = type(maximum) in (int, float) and 0 < maximum < math.inf
@@ -102,7 +110,8 @@ def build_report(run_dir: Path, *, for_display: bool = False) -> dict:
                 ),
                 "partial_credit": score,
                 "partial_credit_max": r.outcome.partial_credit_max,
-                "elapsed_seconds": elapsed[index] if for_display else r.metrics.wall_clock_seconds,
+                "elapsed_status": elapsed_status,
+                "elapsed_seconds": elapsed_seconds,
                 "loaded_instruction_files": getattr(r, "loaded_instruction_files", []),
                 "allowed_edit_paths": getattr(r, "allowed_edit_paths", []),
                 "trace_path": r.trace_path or None,
@@ -188,8 +197,16 @@ def _duration(seconds: object) -> str:
     return "1 second" if seconds == 1 else f"{seconds or 0} seconds"
 
 
+def _recorded_seconds(attempt: dict) -> int | float | None:
+    # Older report payloads have no status, so validate their value directly.
+    if attempt.get("elapsed_status", "recorded") != "recorded":
+        return None
+    seconds = attempt.get("elapsed_seconds")
+    return seconds if _valid_amount(seconds) else None
+
+
 def _elapsed_summary(attempts: list[dict]) -> str:
-    values = [a["elapsed_seconds"] for a in attempts if _valid_amount(a.get("elapsed_seconds"))]
+    values = [seconds for a in attempts if (seconds := _recorded_seconds(a)) is not None]
     summary = f"Elapsed time recorded for {len(values)}/{len(attempts)} attempts"
     if values:
         summary += f". Longest recorded attempt: {_duration(max(values))}"
@@ -334,7 +351,7 @@ def render_text(report: dict) -> str:
             if "grading_evidence" in attempt:
                 lines[-1] += "; " + attempt["grading_evidence"]
             files, paths, trace = _process_context(attempt)
-            lines.append(f"  Elapsed time: {_duration(attempt.get('elapsed_seconds'))}")
+            lines.append(f"  Elapsed time: {_duration(_recorded_seconds(attempt))}")
             lines.append(
                 f"  Instruction files: {files or 'none recorded'} | "
                 f"Edit paths: {paths or 'none recorded'} | Trace path: {trace or 'not recorded'}"
@@ -394,7 +411,7 @@ def render_html(report: dict) -> str:
                 ("Execution", _single_line(attempt["execution_status"])),
                 ("Last stage", _single_line(attempt["stage"])),
                 ("Partial credit", f"{attempt['partial_credit']}/{attempt['partial_credit_max']}"),
-                ("Elapsed time", _duration(attempt.get("elapsed_seconds"))),
+                ("Elapsed time", _duration(_recorded_seconds(attempt))),
                 ("Termination", attempt["termination_reason"] or "Not recorded"),
                 ("Error", attempt["error"] or "None recorded"),
                 ("Instruction files", files or "none recorded"),

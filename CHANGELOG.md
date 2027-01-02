@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `awb report` now labels each attempt's `elapsed_status` as `recorded`, `missing`
+  or `invalid`. Missing durations retain the JSON default of zero. Invalid durations
+  return `null`, and only recorded durations count toward timing coverage.
 - `awb report` now distinguishes missing USD estimates from zero in JSON.
   All formats mark partial totals incomplete and reject invalid or overflowing estimates.
 - `awb cost` no longer treats missing token counts as zero. Incomplete attempts,

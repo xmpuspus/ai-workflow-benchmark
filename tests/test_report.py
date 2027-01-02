@@ -470,6 +470,40 @@ def test_report_elapsed_coverage_uses_saved_values(tmp_path):
         assert "<text>" not in output
 
 
+def test_report_elapsed_status_and_default_rendering(tmp_path):
+    from awb.cli import cli
+    from awb.presentation.report import build_report, render_html, render_text
+
+    _save_result(tmp_path)
+    path = next(tmp_path.glob("*.json"))
+    data = json.loads(path.read_text())
+    del data["metrics"]
+    path.write_text(json.dumps(data))
+    invalid = [None, True, -1, "2", [], {}, float("inf"), float("-inf"), float("nan")]
+    for i, value in enumerate([0, 1.25, *invalid]):
+        data["task_id"] = f"sample-{i}"
+        data["metrics"] = {"wall_clock_seconds": value}
+        (tmp_path / f"{i}.json").write_text(json.dumps(data))
+
+    result = CliRunner().invoke(cli, ["report", str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    json.dumps(payload, allow_nan=False)
+    timing = {
+        a["task_id"]: (a["elapsed_status"], a["elapsed_seconds"]) for a in payload["attempts"]
+    }
+    assert timing.pop("BF-001") == ("missing", 0)
+    assert timing.pop("sample-0") == ("recorded", 0)
+    assert timing.pop("sample-1") == ("recorded", 1.25)
+    assert list(timing.values()) == [("invalid", None)] * len(invalid)
+
+    for report in (payload, build_report(tmp_path)):
+        for output in (render_text(report), render_html(report)):
+            assert "Elapsed time recorded for 2/12 attempts" in output
+            assert "Longest recorded attempt: 1.25 seconds" in output
+            assert output.count("missing or invalid") == 10
+
+
 def test_report_absent_timing_keeps_json_default(tmp_path):
     from awb.cli import cli
 
@@ -481,6 +515,7 @@ def test_report_absent_timing_keeps_json_default(tmp_path):
     runner = CliRunner()
     result = runner.invoke(cli, ["report", str(tmp_path), "--format", "json"])
     assert json.loads(result.output)["attempts"][0]["elapsed_seconds"] == 0
+    assert json.loads(result.output)["attempts"][0]["elapsed_status"] == "missing"
     text = runner.invoke(cli, ["report", str(tmp_path)])
     assert "Elapsed time recorded for 0/1 attempts" in text.output
     assert "Longest recorded attempt" not in text.output
